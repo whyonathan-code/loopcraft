@@ -4,10 +4,10 @@ A long-form record of how this project got to where it is, written so a fresh AI
 with no memory of the work can pick it up without re-deriving anything.
 
 **Read order.** `CLAUDE.md` first — it is the short operational contract (no toolchain,
-how to verify, invariants). This file is the *why*: the chronology, every bug with the
-measurement that found it, the numbers behind each constant, and what is deliberately
-unfinished. `README.md` is the player-facing description. If the two disagree with the
-code, the code is right and this file is stale; check before trusting a line number.
+how to verify, invariants). This file is the *why*: every bug with the measurement that
+found it, the numbers behind each constant, and what is deliberately unfinished.
+`README.md` is the player-facing description. If the two disagree with the code, the code
+is right and this file is stale; check before trusting a line number.
 
 Written 2026-08-05. Repo <https://github.com/whyonathan-code/loopcraft>, published at
 <https://whyonathan-code.github.io/loopcraft/>.
@@ -77,109 +77,24 @@ from 2026-08-05 and will drift; the grep is authoritative.
 
 ---
 
-## 3. Chronology — what was asked for, and what shipped
-
-Each numbered item is one user request, in order. This is the fastest way to understand
-why a system exists.
-
-**1 · "Make the Hi-C contact map into a 3D world; when the player reaches a loop, put
-them in a mini-game."** Two data sources were supplied: a tuna QC map that "doesn't show
-loops well" and `ENCFF148QCR` that "does show loops". Shipped: streaming `.hic` reader,
-O/E analysis, insulation-based TAD boundaries, simplified HiCCUPS loop caller, voxel
-terrain, beacons, and the mini-game registry left deliberately empty.
-
-**2 · "Unplayable — can't walk. Add a transparent layer signalling where loops are. Also
-looks buggy and I can see through the blocks. Finish the world before mini-games."** Two
-independent bugs behind "see through blocks" (§4.1, §4.8); walkability rebuilt (§4.3); a
-loop signal overlay with rings on visible loops and edge arrows for off-screen ones.
-
-**3 · "Bigger map. Loops should look like mountains — lower the walking platform. The
-menu is confusing; simplify it, maybe use a link."** World grew 160² → **768 × 768
-blocks** (`WORLD_BINS 192 × BIN_SCALE 4`), 23× the area for 2.4× the geometry.
-`HEIGHT_GAMMA` added so loops stand 4.4× above the plains. Menu cut from 8 controls to
-one button plus two links, with a plain-English region summary instead of coordinate
-fields.
-
-**4 · "A 1-page PDF explaining everything so far."** `Loopcraft-summary.pdf`, one A4
-page, 829 words, rendered with headless Chrome `--print-to-pdf`.
-
-**5 · "Testing mode with flight, Explorer without. More walkable, no random massive
-blocks. Smooth Minecraft-like walking. Then the full mini-game: teleport to a map
-representing the loop, spawn where the loop interacts, choose a path, each path a
-different enemy count, zombies and skeletons, a small inventory, weaker swords spawning
-around the overworld, and a chest at the top giving better swords via a spinning-wheel
-case-opening based on luck and rarity with item power/DPS."** The largest single request.
-Shipped the two modes, per-block bilinear terrain, the momentum/grip movement model, the
-whole arena realm, the inventory, both loot pools and the case-opening reel.
-
-**6 · "Textures on swords, zombies, chests. Still a see-through bug. Only 2 paths, left
-or right, one harder. Always a 1-block jump to the chest so Explorer mode can't get
-stuck."** Texture foundry (§4c) generating `CanvasTexture`s with `NearestFilter`;
-`ARENA_PATHS` cut to two; `CHEST_STEP = 1`.
-
-**7 · "Mobs are falling off the platform. They target from too far. Remove skeletons,
-use zombies only. Make zombies more realistic and less blocky."** Fall prevention and
-aggro hysteresis (§4.10); skeletons deleted; the mob model rebuilt.
-
-**8 · "Beacon turns green after beating the mini-game (completed, can't replay), red if
-lost (still playable). Spawn in the furthest corner from all beacons to force
-exploration. Healing potions spawning like the swords. Enemy health bars."** `BEACON_STATE`
-with per-loop material sets so one beacon can be repainted; furthest-corner spawn; potions
-in the ground-item pool; screen-space health bars projected through
-`camera.matrixWorldInverse`.
-
-**9 · "Esc to leave or keep playing. Same running mechanics as the other Minecraft
-project. Mouse-look sometimes snaps — fix it, make it smoother. Turn the zombies into
-ghosts."** Plus, mid-turn: **"also add the mechanism to drop items."** Pause overlay;
-double-tap sprint with the 320 ms window copied from the sibling project; look smoothing
-(§4.17); the ghost model; `Q` to drop.
-
-**10 · "Hard mode is the same or easier than easy. Easier should have fewer enemies,
-harder more."** Plus, mid-turn: **"also add another chest reward if picking the hard
-version."** Difficulty genuinely was inverted (§4.13); `rewards: 2` on the hard path.
-
-**11 · "There's still a 2-block jump to the chest in hard mode — impossible in Explorer
-mode. Make it a 1-block jump."** Then a **screenshot**: "This is a two block jump… can be
-fixed by adding another 1 block right next to it." That is exactly what
-`relaxArenaSteps` does (§4.16).
-
-**12 · "The diagonal enrichment should be more enriched but don't modify it yet, just
-tell me why."** Answered, not changed — see §7.1. **Still open.**
-
-**13 · "A quick reminder what O/E stands for."** Observed / expected: contacts seen at a
-pair of loci divided by the average across all pairs the same genomic distance apart.
-1.0 = exactly typical for that separation.
-
-**14 · "Put the page on GitHub, open a repo, I'm logged in with gh. Also try publishing
-on a test site."** Repo created public, Pages enabled from `main` at root, CORS verified
-from the live origin.
-
-**15 · `/init`** → `CLAUDE.md`, plus removal of a stale orphaned `11 · LOADER FLOW`
-banner.
-
-**16 · "Keep maximum detail in memory and dump it to an md file on GitHub for a brand new
-AI session."** → this file.
-
----
-
-## 4. Every bug, and the measurement that found it
+## 3. Every bug, and the measurement that found it
 
 Each of these cost real time. The number in each row is what actually proved the cause —
 none of them were diagnosed by looking at the screen.
 
-### 4.1 Seeing through the ground — cause one: quad winding
+### 3.1 Seeing through the ground — cause one: quad winding
 Top faces were wound clockwise as seen from above, so every normal pointed **down** and
 front-face culling removed the entire top surface. Measured face normals across one chunk:
 **`up: 0, down: 1024`**. Rewound counter-clockwise in both `buildChunkMesh` and the ridge
 builder; re-measured **`up: 1024, down: 0`**. This shipped broken once — it is now an
 invariant in `CLAUDE.md`.
 
-### 4.2 Corrupted CSS values
+### 3.2 Corrupted CSS values
 Placeholder hex values I emitted (`#2b3category`, `#2a3category`, `#3a4companies`,
 `#75existing`) were invalid. Replaced with real hex. Mentioned only because it explains
 odd-looking colour history in the diff.
 
-### 4.3 Could not walk
+### 3.3 Could not walk
 Raw noisy O/E at full exaggeration is a spike field, not a landscape. Measured over the
 walkable grid: **64% of neighbour steps too tall to walk over, 8.3% of positions boxed in
 entirely**. Fixed in two stages — first centre-weighted 3×3 smoothing plus lower
@@ -193,21 +108,21 @@ i.e. noise loses to it but a real loop survives.
 change in a single edge, so a bin boundary becomes a cliff regardless of how smooth the
 data is. Interpolating per block spreads each change over `BIN_SCALE` blocks.
 
-### 4.4 Loops did not read as mountains
+### 3.4 Loops did not read as mountains
 O/E = 1 is the background, and it mapped to `t = 0.5` — half altitude — leaving nowhere
 for loops to rise. Added `HEIGHT_GAMMA = 2.4`, pressing typical values into low plains.
 Loops now stand **4.4× above the plains** (median height 31 vs 7).
 
-### 4.5 Mesher took 7 seconds
+### 3.5 Mesher took 7 seconds
 `quad()` took corner *arrays*, causing **~2.6 million throwaway allocations**. Rewritten to
 take 17 bare number parameters: **7 s → 1.7 s**. It is ugly on purpose; do not "clean it
 up" back into arrays.
 
-### 4.6 PDF came out 2 pages
+### 3.6 PDF came out 2 pages
 Layout tightened until verified 1 page / MediaBox 595×842 pt. (I first reported 3 pages by
 counting form-feeds instead of page objects — count page objects.)
 
-### 4.7 Loot balance inverted
+### 3.7 Loot balance inverted
 The whole point of the summit chest is that it beats anything found lying around. It did
 not: **loop-pool floor 13.9 DPS vs overworld ceiling 15.3 DPS**. Cause: DPS is
 damage × speed, so a fast Uncommon Golden Sword (5 × 2.1 × 1.45 = 15.3) beats a slow
@@ -217,7 +132,7 @@ assertion** was added: `poolFloor(LOOP_POOL)` must exceed `poolCeiling(OVERWORLD
 with the numbers exposed as `HiCGame.balance`. Any change to a base stat or a pool
 re-runs that check.
 
-### 4.8 Seeing through the ground — cause two: the near plane
+### 3.8 Seeing through the ground — cause two: the near plane
 With a zero-radius player, the eye can be pressed flat against a wall face, which
 `camera.near` (0.1) then clips. Measured **442 positions with a wall above eye level**.
 Fixed with `PLAYER_R = 0.34` and a `groundUnderBody` footprint test taking the max
@@ -225,11 +140,11 @@ Fixed with `PLAYER_R = 0.34` and a `groundUnderBody` footprint test taking the m
 wall, comfortably beyond the near plane. The camera dip on stepping is also clamped to
 0.55. **Invariant: `PLAYER_R` must exceed `camera.near`.**
 
-### 4.9 `flashMob` assumed one material per mesh
+### 3.9 `flashMob` assumed one material per mesh
 The rebuilt ghost head is multi-material, so the damage flash would have thrown. Added
 `eachMaterial()` which walks arrays as well as single materials.
 
-### 4.10 Mobs walking off the platform
+### 3.10 Mobs walking off the platform
 The movement check only blocked *climbing* (`top - y <= 1.3`); any drop passed, so ghosts
 strolled off the causeway and the mini-game emptied itself. Added `MOB_MAX_DROP` and
 `MOB_MAX_RISE` (both 1.1), axis-sliding when one axis is blocked, and `MOB_LEASH = 26` so
@@ -238,34 +153,34 @@ Aggro got hysteresis at the same time: `MOB_NOTICE = 14`, `MOB_FORGET = 24`. Wit
 gap they flicker on and off at the boundary; without the limit the whole arena walks at
 you from the far side.
 
-### 4.11 Ghost feet sank into the ground
+### 3.11 Ghost feet sank into the ground
 Hip placed at 0.94 while the leg chain hung 1.062, so feet sat 0.12 below the surface.
 Derived `HIP_Y = 1.062`. Superseded when the model became a floating ghost
 (`GHOST_FLOAT = 0.95`), but the arithmetic is worth remembering if a walking mob returns.
 
-### 4.12 `const Mobs` deleted by line-range surgery
+### 3.12 `const Mobs` deleted by line-range surgery
 A bulk edit silently removed `const Mobs = { list: [] };`, producing `Mobs is not
 defined`, which broke **item spawning, the world-name label and save restore** — three
 symptoms with nothing obviously in common. Recovered, then verified by diffing every
 top-level declaration before and after to prove only the intended helpers went. This is
 the origin of the static-check block in `CLAUDE.md`; **run it after any bulk edit.**
 
-### 4.13 Difficulty genuinely inverted
+### 3.13 Difficulty genuinely inverted
 Reported as "hard is the same or even easier". It was: Harder had **9 ghosts** vs Easier
 **14**. Flipped to **16 at 1.5× HP** vs **6 at 0.8× HP** — effective total HP **480 vs
 96**, a 5× spread.
 
-### 4.14 Chest openable from the floor
+### 3.14 Chest openable from the floor
 `nearChest` accepted `|c.y - y| < 5`, so the 1-block jump was never actually required.
 Now requires `Player.pos.y >= c.y - 0.25` — you must be standing *on* the plinth.
 
-### 4.15 The chest mesh made the plinth look like a 2-block climb
+### 3.15 The chest mesh made the plinth look like a 2-block climb
 The body was 1.6 wide × 1.45 tall on a ~5-block plinth, so standing "on" the plinth put
 you inside the chest. Shrank the body to one block (0.92 × 0.72 × 0.92 plus a
 0.98 × 0.26 × 0.98 lid), widened the plinth to radius 5.5 (32 standing blocks) and offset
 the chest 1.4 toward the far edge.
 
-### 4.16 Two-block steps on the causeway (the screenshot bug)
+### 3.16 Two-block steps on the causeway (the screenshot bug)
 `stampDisc` tapered rims over only 2 blocks, so a path at height 20 fell **20 → 16 → 12**.
 Added `relaxArenaSteps(bh, S, maxStep, sheer)`, which raises the **lower** cell of any
 too-tall pair until nothing exceeds one block — literally the user's suggestion of adding
@@ -276,10 +191,10 @@ another block next to it. Ordering matters and is now an invariant:
 3. relax again with the spires masked as `sheer`.
 
 Cells at `ARENA_BASE` are skipped so the drop off the causeway stays a cliff. First
-attempt failed (§4.18). Final measurement: **0 offending pairs between 2 and 22 blocks,
+attempt failed (§3.18). Final measurement: **0 offending pairs between 2 and 22 blocks,
 62 at 23–28 (the anchor spires only), BFS max rise 1**.
 
-### 4.17 Mouse-look snapping
+### 3.17 Mouse-look snapping
 Two causes: unbounded single-event deltas, and no smoothing. Added
 `MAX_LOOK_DELTA = 140` to discard the giant delta a pointer-lock re-acquire emits, and
 eased `Player.yaw/pitch` toward `lookYaw/lookPitch` at `LOOK_SMOOTH = 32`. **Side effect
@@ -287,13 +202,13 @@ that broke my own test:** assigning `Player.yaw` directly is eased away within a
 a test that faced the wrong way scored 2 kills of 16. `setLook(yaw, pitch)` was added to
 `HiCGame` for exactly this. **Never assign `Player.yaw`.**
 
-### 4.18 The anchor skirt could not be relaxed
+### 3.18 The anchor skirt could not be relaxed
 My first `sheer` mask flagged every cell the anchor stamp touched, including its wide
 tapered rim, so 6 two-block steps survived inside the protected region. Fixed by giving
 anchors a hard edge (`taper = 0`) so the mask covers only the tower footprint. A faded rim
 on a 26-block tower leaves 2-block steps around its base by construction.
 
-### 4.19 Toolchain and shell friction
+### 3.19 Toolchain and shell friction
 - PowerShell here-strings break on embedded quotes — a commit message was parsed as
   pathspecs. Use `git commit -F <file>`.
 - `gh` is not on PATH; it is at `C:\Program Files\GitHub CLI\gh.exe`.
@@ -301,7 +216,7 @@ on a 26-block tower leaves 2-block steps around its base by construction.
 
 ---
 
-## 5. Measured facts about the data
+## 4. Measured facts about the data
 
 Do not re-derive these; they took real time and several are counter-intuitive.
 
@@ -328,7 +243,7 @@ enough.
 
 ---
 
-## 6. Complete constant reference
+## 5. Complete constant reference
 
 Verified against `index.html` on 2026-08-05.
 
@@ -428,7 +343,7 @@ loop. `won` is terminal — a green loop cannot be replayed; `lost` stays playab
 
 ---
 
-## 7. `window.HiCGame` — the whole public surface
+## 6. `window.HiCGame` — the whole public surface
 
 This object exists for testing and for mini-games. It is the only supported way to drive
 the game from outside.
@@ -444,7 +359,7 @@ the game from outside.
 
 Three of these are load-bearing for testing:
 
-- **`setLook(yaw, pitch)`** — the only way to aim. See §4.17.
+- **`setLook(yaw, pitch)`** — the only way to aim. See §3.17.
 - **`refreshHUD()`** — forces one pass of loop proximity, readout, minimap and markers.
   Needed because `requestAnimationFrame` pauses when the pane is not compositing.
 - **`useDemo()`** (or `?demo=1`) — the synthetic genome with **planted loops**, the only
@@ -458,7 +373,7 @@ is already exercised.
 
 ---
 
-## 8. Verification playbook
+## 7. Verification playbook
 
 There is no test runner. Verification means driving the live page and reading state back
 out of `HiCGame`, plus static checks on the file.
@@ -507,14 +422,14 @@ comm -23 /tmp/ref /tmp/def
 awk '/<script type="module">/{f=1;next} /<\/script>/{f=0} f' index.html > /tmp/mod.js
 echo $(( $(tr -cd '{' < /tmp/mod.js | wc -c) - $(tr -cd '}' < /tmp/mod.js | wc -c) ))
 ```
-Also diff top-level declarations before and after — that is what would have caught §4.12
+Also diff top-level declarations before and after — that is what would have caught §3.12
 immediately.
 
 ---
 
-## 9. Open items
+## 8. Open items
 
-### 9.1 Diagonal enrichment — awaiting a decision *(the live one)*
+### 8.1 Diagonal enrichment — awaiting a decision *(the live one)*
 The user observed that the diagonal "should be more enriched" and explicitly said **"don't
 modify it yet"**. The explanation: O/E divides each pixel by the mean of its own distance
 band, and `expected[0]` *is* the diagonal's own mean (1003.6). So the diagonal's O/E is
@@ -528,22 +443,22 @@ magnitude while distant structure stays distance-normalised. Nothing has been ch
 Any fix must preserve the `N` toggle's lesson, since collapsing to a diagonal ridge is
 exactly what pressing `N` is meant to demonstrate.
 
-### 9.2 Loop state is per-region
+### 8.2 Loop state is per-region
 Loading a different region of the same file rebuilds the loop list. Progress is keyed on
 genomic coordinates so it survives a caller change, but there is no cross-region index.
 Flagged to the user; not requested.
 
-### 9.3 Saves are not portable
+### 8.3 Saves are not portable
 `localStorage` is per-origin, so worlds do not move between the `file://` copy and the
 published site. An export/import of the ~500-byte records would be cheap. Mentioned, not
 requested.
 
-### 9.4 Nobody has confirmed how it looks
+### 8.4 Nobody has confirmed how it looks
 Every verification in this project was programmatic. The one visual confirmation was the
 user's screenshot of the causeway step. Geometry, data, physics, loot and menus are
 verified by measurement; the *look* is not.
 
-### 9.5 The public endpoints
+### 8.5 The public endpoints
 `HIC_PROXY` (Supabase) and `VOLTRON_HOST` (`s.3dg.io`) are hardcoded and now in a public
 repo. Both were already public in hicstat's own JavaScript, so this is not a new exposure
 — but the proxy accepts an arbitrary `?url=` and the file host serves `/mnt/...` with
@@ -552,30 +467,30 @@ are all worth having before widening either.
 
 ---
 
-## 10. Things not to undo
+## 9. Things not to undo
 
 Each of these looks like something to clean up, and each is load-bearing.
 
 - **The single file.** No node, no python, no bundler. Relative module imports do not
   resolve from `file://`.
-- **`quad()`'s 17 bare number parameters.** Arrays cost 5.3 s of build time (§4.5).
+- **`quad()`'s 17 bare number parameters.** Arrays cost 5.3 s of build time (§3.5).
 - **Per-block bilinear terrain.** One quad per bin makes bin boundaries into cliffs.
 - **`HEIGHT_GAMMA` with linear colour.** Read colour for the number, height for where to
   look. The two are deliberately not the same mapping.
 - **The depth gate.** If loop lists come back empty, check `matrix.quality` before
   touching thresholds. A 0.27 contacts/pixel map produces confident nonsense.
 - **The loot-balance assertion at boot.** DPS is damage × speed; the ordering is not
-  eyeballable (§4.7).
-- **The arena relax ordering**, and `taper = 0` on the anchors (§4.16, §4.18).
+  eyeballable (§3.7).
+- **The arena relax ordering**, and `taper = 0` on the anchors (§3.16, §3.18).
 - **Quad winding**, and **`PLAYER_R` > `camera.near`** — the two separate causes of
-  "seeing through blocks" (§4.1, §4.8).
-- **`setLook` instead of `Player.yaw`** (§4.17).
+  "seeing through blocks" (§3.1, §3.8).
+- **`setLook` instead of `Player.yaw`** (§3.17).
 - **Mini-games registering through `registerMiniGame`** rather than being special-cased,
   so the extension path stays exercised.
 
 ---
 
-## 11. Repo and publishing facts
+## 10. Repo and publishing facts
 
 - Repo: <https://github.com/whyonathan-code/loopcraft> — public, `main`, site served from
   the repository root. Account `whyonathan-code` is on the free plan, so Pages requires a
@@ -594,11 +509,11 @@ Each of these looks like something to clean up, and each is load-bearing.
 
 ---
 
-## 12. Suggested first moves in a new session
+## 11. Suggested first moves in a new session
 
-1. **Open the page and look at it.** §9.4 is the one gap in the record.
-2. **Resolve §9.1** — it is the only request the user left explicitly pending.
+1. **Open the page and look at it.** §8.4 is the one gap in the record.
+2. **Resolve §8.1** — it is the only request the user left explicitly pending.
 3. If touching analysis, run `HiCGame.useDemo()` and score the caller against
    `HiCGame.groundTruth` before and after.
 4. If touching loot, read `HiCGame.balance` and keep the boot assertion passing.
-5. After any bulk edit, run the §8 static checks and diff top-level declarations.
+5. After any bulk edit, run the §7 static checks and diff top-level declarations.

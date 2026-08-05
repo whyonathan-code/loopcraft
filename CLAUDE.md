@@ -8,8 +8,8 @@ Loopcraft renders a real Hi-C contact map as walkable voxel terrain. Both compas
 the same chromosome, terrain height and colour are O/E contact enrichment, and called
 chromatin loops become beacons that lead into a mini-game arena built from that loop's own
 numbers. See `README.md` for the player-facing description and the science caveats, and
-`HANDOFF.md` for the development log — the chronology, every bug with the measurement that
-found it, the full constant reference, and what is still open.
+`HANDOFF.md` for the development log — every bug with the measurement that found it, the
+full constant reference, and what is still open.
 
 **Everything is in `index.html`** — markup, CSS and one `<script type="module">`, just
 under 4,000 lines total. That is deliberate, not technical debt: see the constraint below.
