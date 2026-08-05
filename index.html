@@ -1,0 +1,3973 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Loopcraft — walk a Hi-C contact map</title>
+<style>
+  * { margin:0; padding:0; box-sizing:border-box; -webkit-user-select:none; user-select:none; }
+  html, body { width:100%; height:100%; overflow:hidden; background:#06080f;
+    font-family:'Segoe UI', Tahoma, sans-serif; color:#e8ecf4; }
+  #app { position:relative; width:100vw; height:100vh; }
+  canvas#game { display:block; width:100%; height:100%; }
+  .mono { font-family:'Consolas','SF Mono',Menlo,monospace; }
+
+  /* ---------------- loader ---------------- */
+  #loader { position:absolute; inset:0; z-index:60; display:flex; flex-direction:column;
+    align-items:center; justify-content:center; overflow-y:auto; padding:24px;
+    background:radial-gradient(circle at 50% 20%, #1b2540 0%, #0a0d18 70%); }
+  #loader h1 { font-size:40px; letter-spacing:2px; font-weight:800; }
+  #loader h1 span { color:#f9c545; }
+  #loader .tag { color:#9fb0cc; font-size:13.5px; margin:6px 0 22px; text-align:center; max-width:620px; line-height:1.6; }
+  .panel { width:min(680px,94vw); background:rgba(10,15,28,0.82);
+    border:1px solid #2b3552; border-radius:10px; padding:18px 20px; margin-bottom:14px; }
+  .panel h2 { font-size:12px; letter-spacing:1.6px; color:#7f92b4; text-transform:uppercase; margin-bottom:12px; }
+  .row { display:flex; gap:10px; align-items:center; margin-bottom:10px; flex-wrap:wrap; }
+  .row label { font-size:12px; color:#9fb0cc; min-width:104px; }
+  input[type=text], select {
+    flex:1; min-width:130px; padding:9px 11px; font-size:13px; font-family:inherit; color:#e8ecf4;
+    background:#111930; border:1px solid #2f3b5c; border-radius:6px; outline:none; }
+  input[type=text]:focus, select:focus { border-color:#5b8def; }
+  .btn { padding:10px 18px; font-size:13.5px; font-weight:600; font-family:inherit; color:#fff; cursor:pointer;
+    background:#3d6fd4; border:1px solid #5b8def; border-radius:6px; white-space:nowrap; }
+  .btn:hover { background:#4c81e8; }
+  .btn:disabled { background:#2a3652; border-color:#39456a; color:#7f8aa5; cursor:default; }
+  .btn.alt { background:#28324e; border-color:#3d4a6f; }
+  .btn.alt:hover { background:#333f61; }
+  .btn.go { background:#2f8f5b; border-color:#43b276; font-size:15px; padding:12px 26px; }
+  .btn.go:hover { background:#37a469; }
+  .btn.wide { width:100%; }
+  .btn.go.wide { margin-top:14px; }
+  .btn.alt.wide { margin-top:7px; font-size:13px; padding:9px 0; }
+  .modenote { font-size:11.5px; color:#7b8dae; line-height:1.5; margin-top:8px; text-align:center; }
+  .srcline { display:flex; align-items:flex-start; gap:10px; padding-bottom:14px;
+    border-bottom:1px solid #222c47; margin-bottom:14px; }
+  .srcline .dot { width:9px; height:9px; border-radius:50%; background:#d99a2b; margin-top:4px;
+    flex:none; box-shadow:0 0 8px rgba(217,154,43,0.7); }
+  .srcline .dot.ready { background:#43b276; box-shadow:0 0 8px rgba(67,178,118,0.7); }
+  .srcline .dot.err { background:#e0655f; box-shadow:0 0 8px rgba(224,101,95,0.7); }
+  .srctext b { font-size:14px; color:#f2f5fb; }
+  .srctext .srcmeta { font-size:12px; color:#8d9dbb; }
+  .srctext .srcsub { font-size:11.5px; color:#758ab0; margin-top:3px; }
+  /* ---------------- world list ---------------- */
+  #screen-new { display:none; }
+  #world-list { display:flex; flex-direction:column; gap:8px; margin-bottom:12px;
+    max-height:44vh; overflow-y:auto; }
+  #world-list:empty { display:none; }
+  #no-worlds { font-size:12.5px; color:#7b8dae; text-align:center; padding:6px 0 14px; }
+  .world-card { display:flex; align-items:center; gap:12px; background:#111930;
+    border:1px solid #2b3552; border-left:3px solid #5b8def; border-radius:8px; padding:11px 13px; }
+  .world-card:hover { background:#182444; }
+  .wc-main { flex:1; min-width:0; }
+  .wc-name { font-size:14.5px; color:#f2f5fb; font-weight:700; overflow:hidden;
+    text-overflow:ellipsis; white-space:nowrap; }
+  .wc-sub { font-size:11.5px; color:#8d9dbb; margin-top:2px; }
+  .wc-prog { font-size:11.5px; margin-top:4px; color:#7b8dae; }
+  .wc-prog b { color:#74f59a; }
+  .wc-prog i { color:#ff8f86; font-style:normal; }
+  .wc-btns { display:flex; gap:5px; flex:none; }
+  .btn.sm { padding:6px 11px; font-size:11.5px; }
+  .btn.sm.del { background:#3a2430; border-color:#6b3a44; color:#ffb3b3; }
+  .btn.sm.del:hover { background:#5a2a34; }
+  .btn.sm.del.confirm { background:#a2321d; border-color:#e0655f; color:#fff; }
+
+  .place { text-align:center; padding:4px 0 2px; }
+  .place-main { font-size:21px; font-weight:700; color:#f2f5fb; letter-spacing:0.3px; }
+  .place-sub { font-size:12.5px; color:#93a4c2; margin-top:5px; line-height:1.5; }
+  .loader-links { display:flex; justify-content:center; gap:20px; margin-top:13px; flex-wrap:wrap; }
+  .linkbtn { background:none; border:0; padding:0; font-family:inherit; font-size:12.5px;
+    color:#7fb2ef; cursor:pointer; text-decoration:underline; text-underline-offset:3px; }
+  .linkbtn:hover { color:#a9cdf7; }
+  #advanced { display:none; margin-top:16px; padding-top:14px; border-top:1px solid #222c47; }
+  .fld { margin-bottom:13px; }
+  .fld .row { margin-bottom:5px; }
+  .fieldnote { font-size:11.5px; color:#7b8dae; line-height:1.55; }
+  .unit { font-size:12px; color:#8d9dbb; }
+  input#startMb { max-width:78px; text-align:right; flex:none; }
+  #advanced select { flex:1; }
+  #advanced .srcline { margin:16px 0 0; padding:12px 0 0; border-top:1px solid #222c47; border-bottom:0; }
+  #status { font-size:12.5px; color:#9fb0cc; min-height:20px; text-align:center; margin-bottom:8px; line-height:1.5; }
+  #status.err { color:#ff9b9b; }
+  #status.ok { color:#7fdca4; }
+  #meta-out { font-size:12px; color:#9fb0cc; line-height:1.8; }
+  #meta-out b { color:#e8ecf4; font-weight:600; }
+  #region-panel { display:none; }
+  .hint { font-size:11.5px; color:#758ab0; margin-top:4px; line-height:1.5; }
+  .bar { height:5px; background:#1b2440; border-radius:3px; overflow:hidden; margin-top:10px; }
+  .bar i { display:block; height:100%; width:0%; background:linear-gradient(90deg,#3d6fd4,#f9c545); transition:width .15s; }
+
+  /* ---------------- HUD ---------------- */
+  #hud { position:absolute; inset:0; z-index:10; pointer-events:none; display:none; }
+  #markers { position:absolute; inset:0; pointer-events:none; }
+  #crosshair { position:absolute; left:50%; top:50%; width:18px; height:18px; margin:-9px 0 0 -9px; opacity:.75; }
+  #crosshair::before, #crosshair::after { content:''; position:absolute; background:#fff; }
+  #crosshair::before { left:8px; top:0; width:2px; height:18px; }
+  #crosshair::after { top:8px; left:0; height:2px; width:18px; }
+
+  #readout { position:absolute; left:12px; top:12px; background:rgba(6,9,18,0.74);
+    border:1px solid #2b3552; border-radius:8px; padding:10px 13px; font-size:12px; line-height:1.75;
+    min-width:262px; backdrop-filter:blur(3px); }
+  #readout .k { color:#7f92b4; display:inline-block; min-width:74px; }
+  #readout .v { color:#f2f5fb; }
+  #readout .hot { color:#f9c545; font-weight:600; }
+  #readout hr { border:0; border-top:1px solid #26314d; margin:7px 0; }
+  #readout .title { font-size:11px; letter-spacing:1.4px; color:#5b8def; text-transform:uppercase; margin-bottom:6px; }
+  #world-name { font-size:12.5px; font-weight:700; color:#f2f5fb; margin-bottom:5px;
+    padding-bottom:5px; border-bottom:1px solid #26314d; overflow:hidden;
+    text-overflow:ellipsis; white-space:nowrap; max-width:250px; }
+
+  #minimap-wrap { position:absolute; right:12px; top:12px; background:rgba(6,9,18,0.74);
+    border:1px solid #2b3552; border-radius:8px; padding:9px; backdrop-filter:blur(3px); }
+  #minimap { display:block; image-rendering:pixelated; border-radius:3px; }
+  #minimap-cap { font-size:10.5px; color:#7f92b4; margin-top:6px; text-align:center; letter-spacing:.4px; }
+
+  #legend { position:absolute; right:12px; bottom:12px; background:rgba(6,9,18,0.74);
+    border:1px solid #2b3552; border-radius:8px; padding:9px 11px; font-size:10.5px; color:#9fb0cc; }
+  #legend-bar { width:150px; height:9px; border-radius:2px; margin:5px 0 3px; }
+  #legend-scale { display:flex; justify-content:space-between; }
+
+  #keys { position:absolute; left:12px; bottom:12px; background:rgba(6,9,18,0.68);
+    border:1px solid #2b3552; border-radius:8px; padding:8px 11px; font-size:11px; color:#8d9dbb; line-height:1.7; }
+  #keys b { color:#dfe6f2; }
+
+  /* ---------------- combat / inventory ---------------- */
+  #hurt { position:absolute; inset:0; background:radial-gradient(ellipse at center,
+    rgba(150,0,0,0) 35%, rgba(170,10,10,0.55) 100%); opacity:0; transition:opacity .12s; }
+  #hurt.on { opacity:1; }
+  #combat-hud { position:absolute; left:50%; bottom:14px; transform:translateX(-50%);
+    display:flex; flex-direction:column; align-items:center; gap:5px; }
+  #hearts { display:flex; gap:2px; height:15px; }
+  .heart { width:14px; height:14px; position:relative; }
+  .heart svg { display:block; width:14px; height:14px; }
+  #hotbar { display:flex; gap:3px; }
+  .slot-cell { width:46px; height:46px; background:rgba(6,9,18,0.66);
+    border:2px solid #3a4463; border-radius:4px; position:relative; display:flex;
+    align-items:center; justify-content:center; }
+  .slot-cell.sel { border-color:#f2f5fb; box-shadow:0 0 0 1px rgba(255,255,255,0.45); }
+  .slot-cell .num { position:absolute; top:1px; left:3px; font-size:8.5px; color:#8d9dbb; }
+  .slot-cell .blade { width:5px; height:26px; border-radius:1px; position:relative; }
+  .slot-cell .blade::after { content:''; position:absolute; left:-5px; bottom:5px;
+    width:15px; height:3px; background:#4a3a2a; }
+  .slot-cell .blade::before { content:''; position:absolute; left:-1px; bottom:-5px;
+    width:7px; height:6px; background:#4a3a2a; border-radius:1px; }
+  .slot-cell .flask { width:18px; height:24px; border-radius:3px 3px 7px 7px;
+    background:rgba(255,255,255,0.16); border:1.5px solid #d9dbe2; position:relative;
+    box-shadow:0 0 7px #ff5b7a; }
+  .slot-cell .flask::before { content:''; position:absolute; top:-5px; left:4px;
+    width:8px; height:5px; background:#d9dbe2; border-radius:1px; }
+  .slot-cell .flask i { position:absolute; left:1px; right:1px; bottom:1px; height:14px;
+    background:linear-gradient(180deg,#ff8fa3,#e0344f); border-radius:1px 1px 5px 5px; }
+  #held { font-size:11.5px; color:#e8ecf4; text-shadow:0 1px 2px #000; min-height:15px;
+    font-weight:600; letter-spacing:0.2px; }
+  #held .dps { color:#9fb0cc; font-weight:400; }
+  #killcount { position:absolute; left:50%; top:14px; transform:translateX(-50%);
+    font-size:12.5px; color:#ffd9d9; text-shadow:0 1px 3px #000; display:none; text-align:center; }
+  #killcount b { color:#fff; font-size:14px; }
+  #killcount .sub { font-size:11px; color:#c5b3b3; }
+
+  #sprint-badge { position:absolute; left:50%; bottom:118px; transform:translateX(-50%);
+    font-size:10.5px; letter-spacing:2.4px; font-weight:700; color:#b6f7a0;
+    text-shadow:0 1px 3px #000; display:none; }
+
+  #toast { position:absolute; left:50%; bottom:150px; transform:translateX(-50%);
+    background:rgba(6,9,18,0.9); border:1px solid #3d4a6f; border-radius:7px;
+    padding:8px 15px; font-size:12.5px; color:#e8ecf4; opacity:0; transition:opacity .25s;
+    pointer-events:none; white-space:nowrap; }
+  #toast.show { opacity:1; }
+
+  #sparse-warn { position:absolute; left:50%; top:14px; transform:translateX(-50%); max-width:min(560px,60vw);
+    background:rgba(46,30,10,0.9); border:1px solid #d99a2b; border-radius:9px; padding:10px 16px;
+    text-align:center; display:none; }
+  #sparse-warn .sw-t { font-size:10.5px; letter-spacing:2px; color:#f9c545; margin-bottom:4px; }
+  #sparse-warn .sw-m { font-size:13px; color:#fff; font-weight:600; }
+  #sparse-warn .sw-s { font-size:11px; color:#e2c893; margin-top:5px; line-height:1.55; }
+
+  /* ---------------- loop proximity banner ---------------- */
+  #loop-banner { position:absolute; left:50%; bottom:88px; transform:translateX(-50%);
+    background:rgba(10,30,45,0.88); border:1px solid #37c8e0; border-radius:9px; padding:12px 20px;
+    text-align:center; display:none; box-shadow:0 0 26px rgba(55,200,224,0.28); }
+  #loop-banner .lb-t { font-size:11px; letter-spacing:2.4px; color:#5fe3f5; margin-bottom:5px; }
+  #loop-banner .lb-m { font-size:14px; color:#fff; font-weight:600; }
+  #loop-banner .lb-s { font-size:11.5px; color:#a9d7e4; margin-top:4px; }
+  #loop-banner .lb-k { margin-top:8px; font-size:12px; color:#0b1a22; background:#5fe3f5;
+    display:inline-block; padding:4px 12px; border-radius:5px; font-weight:700; }
+
+  /* ---------------- overlays ---------------- */
+  .overlay { position:absolute; inset:0; z-index:40; display:none; align-items:center; justify-content:center;
+    background:rgba(4,7,14,0.9); padding:22px; overflow-y:auto; }
+  .overlay .sheet { width:min(820px,95vw); background:#0b1120; border:1px solid #2b3552;
+    border-radius:12px; padding:22px 26px; }
+  .overlay h2 { font-size:19px; margin-bottom:4px; }
+  .overlay .sub { font-size:12.5px; color:#8d9dbb; margin-bottom:16px; }
+  .grid2 { display:grid; grid-template-columns:1fr 1fr; gap:14px; }
+  @media (max-width:680px){ .grid2 { grid-template-columns:1fr; } }
+  .card { background:#111930; border:1px solid #263151; border-radius:8px; padding:13px 15px; }
+  .card h3 { font-size:11px; letter-spacing:1.5px; color:#7f92b4; text-transform:uppercase; margin-bottom:9px; }
+  .card .kv { display:flex; justify-content:space-between; font-size:12.5px; line-height:1.95; gap:12px; }
+  .card .kv span:first-child { color:#8d9dbb; }
+  .card .kv span:last-child { color:#f2f5fb; text-align:right; }
+  .note { font-size:12.5px; color:#a7b6d0; line-height:1.75; }
+  .note b { color:#f9c545; }
+  .overlay .actions { display:flex; gap:10px; justify-content:flex-end; margin-top:18px; flex-wrap:wrap; }
+  #loopZoom { image-rendering:pixelated; border-radius:5px; display:block; margin:0 auto; background:#06080f; }
+  .slot { border:1px dashed #3d4a6f; border-radius:8px; padding:13px 15px; }
+  .slot code { display:block; background:#080e1c; border:1px solid #232d4a; border-radius:5px;
+    padding:9px 11px; font-size:11.5px; color:#9fd0ff; margin-top:8px; white-space:pre; overflow-x:auto; }
+  ul.ideas { list-style:none; font-size:12.5px; line-height:1.8; color:#a7b6d0; }
+  ul.ideas li { padding-left:15px; position:relative; margin-bottom:5px; }
+  ul.ideas li::before { content:'▸'; position:absolute; left:0; color:#5b8def; }
+  ul.ideas b { color:#f2f5fb; }
+  /* ---------------- path choice ---------------- */
+  .pc-card { display:block; width:100%; text-align:left; background:#111930; cursor:pointer;
+    border:1px solid #2b3552; border-left:3px solid #5fe3f5; border-radius:8px;
+    padding:11px 14px; margin-bottom:9px; font-family:inherit; }
+  .pc-card:hover { background:#182444; border-color:#5b8def; }
+  .pc-card.right { border-left-color:#5fd97a; }
+  .pc-head { display:flex; align-items:center; justify-content:space-between; gap:10px; margin-bottom:5px; }
+  .pc-name { font-size:14.5px; color:#f2f5fb; font-weight:700; }
+  .pc-diff { font-size:10px; letter-spacing:1.2px; text-transform:uppercase; font-weight:700;
+    padding:3px 8px; border-radius:4px; white-space:nowrap; }
+  .pc-diff.harder { background:rgba(224,101,95,0.18); color:#ff9b95; border:1px solid #8c3a35; }
+  .pc-diff.easier { background:rgba(95,217,122,0.15); color:#7fe39a; border:1px solid #35774a; }
+  .pc-desc { font-size:12.5px; color:#a7b6d0; line-height:1.5; }
+  .pc-foe { font-size:12px; color:#8d9dbb; margin-top:6px; }
+  .pc-foe b { color:#ffb3b3; }
+  .pc-foe .pc-reward b { color:#f9c545; }
+
+  /* ---------------- loot reel ---------------- */
+  #reel-window { position:relative; overflow:hidden; height:150px; margin:16px 0 8px;
+    border:1px solid #2b3552; border-radius:8px; background:#080e1c; }
+  #reel-strip { display:flex; position:absolute; left:0; top:0; height:100%; }
+  .reel-card { width:104px; flex:none; margin:0; border-right:1px solid #1b2438;
+    border-top:0; border-bottom:0; border-left:0; border-style:solid; border-width:0 0 3px 0;
+    display:flex; flex-direction:column; align-items:center; justify-content:center; gap:5px;
+    background:linear-gradient(180deg,#0d1424,#111c34); }
+  .rc-blade { width:7px; height:44px; border-radius:1px; }
+  .rc-rar { font-size:9.5px; letter-spacing:1px; text-transform:uppercase; font-weight:700; }
+  .rc-name { font-size:10.5px; color:#dfe6f2; text-align:center; line-height:1.2; padding:0 4px; }
+  .rc-dps { font-size:10px; color:#8d9dbb; }
+  #reel-marker { position:absolute; left:50%; top:0; bottom:0; width:2px; margin-left:-1px;
+    background:#f9c545; box-shadow:0 0 10px #f9c545; }
+  #reel-result { display:none; margin:8px 0 4px; }
+  #reel-result .rr-rar { font-size:12px; letter-spacing:2px; text-transform:uppercase; font-weight:700; }
+  #reel-result .rr-name { font-size:22px; color:#fff; font-weight:700; margin:2px 0 4px; }
+  #reel-result .rr-stats { font-size:13px; color:#a7b6d0; }
+  #reel-result .rr-stats b { color:#f9c545; }
+
+  #help-body { max-height:66vh; overflow-y:auto; }
+  #help-body p { font-size:12.5px; color:#a7b6d0; line-height:1.8; margin-bottom:11px; }
+  #help-body b { color:#f9c545; }
+  .ktable { display:grid; grid-template-columns:auto 1fr; gap:5px 14px; font-size:12.5px; }
+  .ktable div:nth-child(odd) { color:#dfe6f2; font-weight:600; text-align:right; }
+  .ktable div:nth-child(even) { color:#96a6c4; }
+</style>
+</head>
+<body>
+<div id="app">
+  <canvas id="game"></canvas>
+
+  <!-- ══════════════════ HUD ══════════════════ -->
+  <div id="hud">
+    <canvas id="markers"></canvas>
+    <div id="crosshair"></div>
+
+    <div id="readout" class="mono">
+      <div id="world-name">—</div>
+      <div class="title">Position on the map</div>
+      <div><span class="k">X axis</span><span class="v" id="ro-x">—</span></div>
+      <div><span class="k">Z axis</span><span class="v" id="ro-z">—</span></div>
+      <div><span class="k">Separation</span><span class="v" id="ro-sep">—</span></div>
+      <hr>
+      <div><span class="k">O/E</span><span class="v hot" id="ro-oe">—</span></div>
+      <div><span class="k">Contacts</span><span class="v" id="ro-obs">—</span></div>
+      <div><span class="k">Terrain</span><span class="v" id="ro-h">—</span></div>
+      <hr>
+      <div><span class="k">Mode</span><span class="v" id="ro-mode">walking</span></div>
+      <div><span class="k">Loops</span><span class="v" id="ro-loops">—</span></div>
+    </div>
+
+    <div id="minimap-wrap">
+      <canvas id="minimap" width="192" height="192"></canvas>
+      <div id="minimap-cap">contact map · O/E</div>
+    </div>
+
+    <div id="legend">
+      <div id="legend-title">O/E contact enrichment</div>
+      <div id="legend-bar"></div>
+      <div id="legend-scale"><span>depleted</span><span>1×</span><span>enriched</span></div>
+    </div>
+
+    <div id="keys">
+      <b>WASD</b> move · <b>double-tap W</b> sprint · <b>Space</b> jump · <b>1–6</b> slot<br>
+      <b>Left click</b> attack · <b>Right click</b> drink potion · <b>Q</b> drop item<br>
+      <b>Esc</b> pause ·
+      <b>E</b> enter loop / open chest · <b>M</b> map view · <b>N</b> O/E&nbsp;⇄&nbsp;observed · <b>P</b> palette<br>
+      <b>B</b> TAD lines · <b>G</b> smoothing · <b>R</b> new region · <b>H</b> help
+      <span id="keys-test"><br><b>F</b> fly · <b>L</b> next loop <i>(testing)</i></span>
+    </div>
+
+    <div id="toast"></div>
+    <div id="hurt"></div>
+    <div id="sprint-badge">SPRINTING</div>
+
+    <div id="combat-hud">
+      <div id="hearts"></div>
+      <div id="hotbar"></div>
+      <div id="held">—</div>
+    </div>
+
+    <div id="killcount"></div>
+
+    <div id="sparse-warn">
+      <div class="sw-t">MAP TOO SHALLOW FOR STRUCTURE CALLING</div>
+      <div class="sw-m" id="sw-msg">—</div>
+      <div class="sw-s">The contacts on screen are real. Loop and TAD calling is withheld rather
+        than run on noise — try a coarser resolution, or a more deeply sequenced map.</div>
+    </div>
+
+    <div id="loop-banner">
+      <div class="lb-t">CHROMATIN LOOP DETECTED</div>
+      <div class="lb-m" id="lb-name">—</div>
+      <div class="lb-s" id="lb-info">—</div>
+      <div class="lb-k">press E to enter</div>
+    </div>
+  </div>
+
+  <!-- ══════════════════ loader ══════════════════ -->
+  <div id="loader">
+    <h1>LOOP<span>CRAFT</span></h1>
+    <div class="tag">
+      A landscape built out of real DNA. Scientists measure how often different parts of a
+      chromosome touch each other, and here that measurement <i>is</i> the terrain: where two
+      spots touch often, the ground rises. <b>Chromatin loops</b> &mdash; places held tightly
+      together &mdash; stand up as mountains.
+    </div>
+
+    <!-- ---------- screen: your worlds ---------- -->
+    <div class="panel" id="screen-worlds">
+      <h2>Your worlds</h2>
+      <div id="world-list"></div>
+      <div id="no-worlds">No worlds yet. Build one from a Hi-C experiment below.</div>
+      <button class="btn go wide" id="new-world-btn">+ New world from a Hi-C link</button>
+      <div class="modenote">Every experiment gets its own world, named after the file it came from.
+        Progress, loot and which loops you have completed are saved per world.</div>
+      <div class="loader-links">
+        <button class="linkbtn" id="help-link">What am I looking at?</button>
+      </div>
+    </div>
+
+    <!-- ---------- screen: new world ---------- -->
+    <div class="panel" id="screen-new">
+      <h2>New world</h2>
+      <div class="row">
+        <label for="src">Hi-C file</label>
+        <input type="text" id="src" placeholder="ENCFF148QCR, https://…/file.hic, or /mnt/…/inter.hic">
+        <button class="btn" id="inspect">Read it</button>
+      </div>
+      <div class="fieldnote">An ENCODE accession, a direct link to a <code>.hic</code> file, or an absolute
+        path on your own storage. Only the header and the region you visit are ever downloaded, so a
+        70&nbsp;GB experiment opens in seconds.</div>
+
+      <div class="srcline" id="src-line" style="display:none">
+        <span class="dot" id="src-dot"></span>
+        <div class="srctext">
+          <b id="src-name">—</b><span class="srcmeta" id="src-meta"></span>
+          <div class="srcsub" id="src-sub"></div>
+        </div>
+      </div>
+
+      <div id="new-region" style="display:none">
+        <div class="fld">
+          <div class="row"><label for="chr">Chromosome</label><select id="chr"></select></div>
+          <div class="fieldnote">Both directions you walk are the <i>same</i> chromosome &mdash; that is
+            what makes this a contact map.</div>
+        </div>
+        <div class="fld">
+          <div class="row"><label for="startMb">Start at</label>
+            <input type="text" id="startMb" value="0" aria-label="start position in megabases">
+            <span class="unit">Mb</span></div>
+          <div class="fieldnote">How far along the chromosome to begin. 1 Mb is one million letters of DNA.</div>
+        </div>
+        <div class="fld">
+          <div class="row"><label for="res">Block size</label><select id="res" aria-label="bin size"></select></div>
+          <div class="fieldnote" id="span-hint"></div>
+        </div>
+        <div class="place">
+          <div class="place-main" id="place-main">—</div>
+          <div class="place-sub" id="place-sub">&nbsp;</div>
+        </div>
+        <button class="btn go wide" id="create-world">Create this world →</button>
+      </div>
+
+      <div class="bar" id="bar" style="display:none"><i></i></div>
+      <div class="loader-links">
+        <button class="linkbtn" id="cancel-new">← Back to your worlds</button>
+      </div>
+    </div>
+
+    <div id="status"></div>
+  </div>
+
+  <!-- ══════════════════ loop / minigame overlay ══════════════════ -->
+  <div class="overlay" id="loop-overlay">
+    <div class="sheet">
+      <h2 id="lo-title">Loop anchor</h2>
+      <div class="sub" id="lo-sub">—</div>
+      <div class="grid2">
+        <div class="card">
+          <h3>The measurement</h3>
+          <div class="kv"><span>Anchor A</span><span id="lo-a">—</span></div>
+          <div class="kv"><span>Anchor B</span><span id="lo-b">—</span></div>
+          <div class="kv"><span>Loop span</span><span id="lo-span">—</span></div>
+          <div class="kv"><span>Contacts</span><span id="lo-obs">—</span></div>
+          <div class="kv"><span>O/E</span><span id="lo-oe">—</span></div>
+          <div class="kv"><span>Donut enrichment</span><span id="lo-enr">—</span></div>
+          <div class="kv"><span>Local background</span><span id="lo-bg">—</span></div>
+        </div>
+        <div class="card">
+          <h3>Neighbourhood (±14 bins)</h3>
+          <canvas id="loopZoom" width="203" height="203"></canvas>
+          <div class="note" style="margin-top:9px; font-size:11.5px">
+            The bright dot in the centre is the loop. This is the same "punctate focal enrichment"
+            a loop caller looks for &mdash; a pixel much hotter than the ring of pixels around it.
+          </div>
+        </div>
+      </div>
+      <div class="card" style="margin-top:14px">
+        <h3>What you are standing on</h3>
+        <div class="note" id="lo-explain">—</div>
+      </div>
+      <div class="slot" id="lo-slot" style="margin-top:14px"></div>
+      <div class="actions">
+        <button class="btn alt" id="lo-close">Back to the map (Esc)</button>
+        <button class="btn" id="lo-play">Start mini-game</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ══════════════════ pause ══════════════════ -->
+  <div class="overlay" id="pause-overlay">
+    <div class="sheet" style="max-width:420px; text-align:center">
+      <h2>Paused</h2>
+      <div class="sub" id="pause-where">—</div>
+      <div class="actions" style="flex-direction:column; align-items:stretch; gap:8px">
+        <button class="btn go wide" id="pause-resume">Keep playing</button>
+        <button class="btn alt wide" id="pause-help">What am I looking at?</button>
+        <button class="btn alt wide" id="pause-quit">Save and leave to your worlds</button>
+      </div>
+      <div class="modenote">Progress is saved as you go, and again when you leave.</div>
+    </div>
+  </div>
+
+  <!-- ══════════════════ path choice ══════════════════ -->
+  <div class="overlay" id="path-overlay">
+    <div class="sheet">
+      <h2>Left or right?</h2>
+      <div class="sub" id="pc-sub">—</div>
+      <div class="note" style="margin-bottom:14px">You are standing at the contact point, between the two
+        anchors — the spot where these two stretches of DNA are held against each other. Two routes climb
+        from here to the summit. Clear the guards on the one you pick and the chest at the top opens.</div>
+      <div id="pc-cards"></div>
+    </div>
+  </div>
+
+  <!-- ══════════════════ chest / loot reel ══════════════════ -->
+  <div class="overlay" id="chest-overlay">
+    <div class="sheet" style="text-align:center">
+      <h2 id="reel-title">Loop summit cache</h2>
+      <div class="sub">Rarity sets the damage; the blade family sets the speed. DPS is what matters.</div>
+      <div id="reel-window"><div id="reel-strip"></div><div id="reel-marker"></div></div>
+      <div id="reel-result"></div>
+      <button class="btn go" id="reel-take" style="display:none">Take it</button>
+    </div>
+  </div>
+
+  <!-- ══════════════════ death ══════════════════ -->
+  <div class="overlay" id="death-overlay">
+    <div class="sheet" style="text-align:center; max-width:420px">
+      <h2 style="color:#e0655f">You died</h2>
+      <div class="sub" id="death-by">—</div>
+      <div class="note">The loop keeps its loot. Your inventory is untouched.</div>
+      <div class="actions" style="justify-content:center">
+        <button class="btn" id="death-out">Back to the contact map</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ══════════════════ help ══════════════════ -->
+  <div class="overlay" id="help-overlay">
+    <div class="sheet">
+      <h2>How to read this world</h2>
+      <div class="sub">Everything you see is measured data, not decoration.</div>
+      <div id="help-body">
+        <p>A Hi-C experiment counts how often two stretches of DNA are found touching each other.
+        The result is a square matrix: both axes are the <b>same chromosome</b>, and the value at
+        (i, j) is how often locus i touched locus j. Here that matrix <i>is</i> the terrain.</p>
+        <p>Walk along the <b>pale diagonal road</b> and you are walking along the chromosome itself
+        &mdash; there, the two axes read the same coordinate. Step off the road and you are asking
+        "how often do these two <i>different</i> places touch?" The further from the road, the further
+        apart the two loci are.</p>
+        <p>Raw contact counts fall off steeply with distance, which would make the map a single boring
+        ridge along the diagonal. So height and colour show <b>O/E</b> &mdash; observed contacts divided
+        by the average for that separation. O/E = 1 is exactly average; the landscape is what is left
+        after distance is accounted for. Press <b>N</b> to switch to raw counts and watch the structure
+        collapse into that ridge &mdash; that comparison is the whole reason O/E exists.</p>
+        <p>Colour and height both come from that same O/E number, but not on the same scale.
+        Colour is linear, so the legend and the Juicebox palette mean exactly what they say.
+        Height is deliberately exaggerated at the top end &mdash; ordinary background is O/E = 1,
+        which sits mid-ramp, and mapping that straight to height would leave the whole map at
+        half altitude with nowhere for loops to rise. So the background is pressed down into low
+        plains and the height is saved for the few pixels that earned it. Read colour for the
+        number; read height for where to look.</p>
+        <p><b>Square plateaus</b> hugging the diagonal are <b>TADs</b>: neighbourhoods that contact
+        themselves far more than they contact their surroundings. The dark ridges (<b>B</b> to toggle)
+        are the insulating <b>boundaries</b> between them, usually CTCF-bound.</p>
+        <p><b>Cyan beacons</b> are called <b>chromatin loops</b>: single pixels far hotter than the ring
+        of pixels around them, meaning two specific spots are pinned together much more often than
+        their neighbours are. Walk into one to inspect it.</p>
+        <p>Not every map can support these calls. Loops and boundaries are both judged against a
+        <i>local background</i>, and if a neighbourhood only holds a few reads that background rounds to
+        zero and every ratio explodes into a fake loop. A shallow QC map can be walked and looked at, but
+        this world will refuse to call structure on it and will say so at the top of the screen. Depth is
+        not a detail in Hi-C &mdash; it is the difference between seeing loops and inventing them.</p>
+        <p><b>Black chasms</b> are not loops or voids in the biology &mdash; they are bins with no
+        mappable data (repeats, centromeres, assembly gaps). Real analyses drop them, and so does this world.</p>
+      </div>
+      <div class="card" style="margin-top:14px">
+        <h3>Controls</h3>
+        <div class="ktable">
+          <div>WASD</div><div>move</div>
+          <div>Mouse</div><div>look (click the world to capture the cursor)</div>
+          <div>Left click</div><div>swing the held sword (a bare fist does 1)</div>
+          <div>Right click</div><div>drink the held healing potion</div>
+          <div>Q</div><div>drop the held item on the ground</div>
+          <div>1 – 6</div><div>choose an inventory slot</div>
+          <div>Esc</div><div>pause — keep playing, or save and leave to your worlds</div>
+          <div>Space</div><div>jump — clears exactly one block, as in Minecraft</div>
+          <div>Double-tap W</div><div>sprint; ends when you release W or stop moving</div>
+          <div>Shift</div><div>descend while flying</div>
+          <div>F</div><div>toggle fly — <b>Testing mode only</b></div>
+          <div>M</div><div>map view &mdash; rise up and look straight down at the contact map</div>
+          <div>L</div><div>teleport to the next loop — <b>Testing mode only</b></div>
+          <div>E</div><div>read the loop you are standing in, or open the summit chest</div>
+          <div>N</div><div>O/E ⇄ raw counts</div>
+          <div>P</div><div>cycle colour palette</div>
+          <div>B</div><div>show / hide TAD boundary ridges</div>
+          <div>G</div><div>smoothing — off shows the raw pixel-to-pixel spikes, which are
+            mostly counting noise and nearly impossible to walk across</div>
+          <div>R</div><div>return to the loader and pick another region</div>
+          <div>H / Esc</div><div>help / release cursor</div>
+        </div>
+      </div>
+      <div class="card" style="margin-top:14px">
+        <h3>Playing it</h3>
+        <div class="note">
+          You start in the corner furthest from every beacon, so getting anywhere means walking. Swords
+          and <b>healing potions</b> lie scattered across the landscape — right-click drinks a potion for
+          four hearts. A beacon turns <b style="color:#74f59a">green</b> once you clear its loop, and green
+          loops are finished for good; if the ghosts drive you out it turns
+          <b style="color:#ff8f86">red</b> and stays open to try again.<br><br>
+          <b>Explorer</b> is on foot: no flight, no teleport, and swords are found by covering ground.
+          <b>Testing mode</b> adds flight and loop teleporting for checking a region quickly.<br><br>
+          Walk into a cyan beacon and press <b>E</b> to read the loop, then take
+          <b>The Loop Ascent</b>. That drops you at the contact point between the two anchors — the
+          place those two stretches of DNA are actually held together — and asks you to go left or right.
+          Left is the crowded climb: many more ghosts, tougher ones, and <b>two chest rewards</b> for it.
+          Right is the long quiet way with only a handful of weak ones and a single reward. Ghosts only
+          notice you from about 14 blocks, so you can pick them off a few at a time rather than pulling
+          the whole route at once. Clear the route you chose and the chest opens — it stands on a plinth
+          one block above the summit floor, so you have to jump up onto it, and one jump is always enough. Everything in a summit chest
+          outguns everything lying in the landscape, and the two best blades are named after
+          <b>cohesin</b> and <b>CTCF</b>, the proteins that hold a real loop shut.
+        </div>
+      </div>
+      <div class="actions"><button class="btn" id="help-close">Got it</button></div>
+    </div>
+  </div>
+</div>
+
+<script type="module">
+import * as THREE from 'https://unpkg.com/three@0.160.0/build/three.module.js';
+import Straw from 'https://cdn.jsdelivr.net/npm/hic-straw@2.1.4/dist/hic-straw.esm.js';
+
+/* =============================================================================
+   0 · SMALL HELPERS
+   ========================================================================== */
+const $ = id => document.getElementById(id);
+const clamp = (v, a, b) => v < a ? a : v > b ? b : v;
+const lerp = (a, b, t) => a + (b - a) * t;
+
+const commas = n => Math.round(n).toString().replace(/\B(?=(\d{3})+(?!\d))/g, ',');
+function bp(n) {                                    // 1_250_000 -> "1.25 Mb"
+  if (n >= 1e6) return (n / 1e6).toFixed(n >= 1e7 ? 1 : 2) + ' Mb';
+  if (n >= 1e3) return (n / 1e3).toFixed(n >= 1e5 ? 0 : 1) + ' kb';
+  return n + ' bp';
+}
+function mulberry32(a) {
+  return function () {
+    a |= 0; a = a + 0x6D2B79F5 | 0;
+    let t = Math.imul(a ^ a >>> 15, 1 | a);
+    t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t;
+    return ((t ^ t >>> 14) >>> 0) / 4294967296;
+  };
+}
+let toastTimer = null;
+function toast(msg, ms = 2200) {
+  const el = document.getElementById('toast');
+  if (!el) return;
+  el.textContent = msg;
+  el.classList.add('show');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => el.classList.remove('show'), ms);
+}
+
+function setStatus(msg, kind) {
+  const el = $('status');
+  el.textContent = msg || '';
+  el.className = kind || '';
+}
+function setBar(frac) {
+  const bar = $('bar');
+  bar.style.display = frac == null ? 'none' : 'block';
+  if (frac != null) bar.firstElementChild.style.width = (frac * 100).toFixed(1) + '%';
+}
+
+/* =============================================================================
+   1 · COLOUR PALETTES
+   Each palette is a list of [stop, r, g, b] with stop in 0..1 and channels 0..255.
+   `t` always means "how enriched is this pixel", so every palette reads the same
+   way: further along the ramp = more contacts. The 3D world and the 2D minimap
+   share these ramps on purpose, so the two views are recognisably the same data.
+   ========================================================================== */
+const PALETTES = {
+  inferno: {
+    name: 'inferno', sky: 0x0a0e1a, fog: 0x0a0e1a,
+    stops: [[0.00, 9, 12, 26], [0.18, 27, 42, 74], [0.34, 75, 47, 94], [0.50, 140, 47, 78],
+            [0.66, 200, 64, 47], [0.80, 238, 117, 36], [0.90, 249, 197, 69], [1.00, 255, 246, 208]],
+  },
+  juicebox: {
+    name: 'juicebox (Aiden lab)', sky: 0x8892a6, fog: 0x9aa4b8,
+    stops: [[0.00, 255, 255, 255], [0.50, 255, 150, 130], [1.00, 160, 0, 0]],
+  },
+  terrain: {
+    name: 'terrain', sky: 0x7fb8e8, fog: 0xa8cbe8,
+    stops: [[0.00, 13, 27, 42], [0.20, 22, 83, 126], [0.34, 194, 178, 128], [0.50, 76, 122, 52],
+            [0.66, 47, 93, 42], [0.80, 122, 106, 88], [0.90, 179, 74, 47], [1.00, 250, 250, 255]],
+  },
+};
+const PALETTE_ORDER = ['inferno', 'juicebox', 'terrain'];
+
+function rampColor(pal, t) {
+  const s = pal.stops;
+  t = clamp(t, 0, 1);
+  for (let k = 1; k < s.length; k++) {
+    if (t <= s[k][0]) {
+      const a = s[k - 1], b = s[k];
+      const f = (t - a[0]) / (b[0] - a[0] || 1);
+      return [lerp(a[1], b[1], f) / 255, lerp(a[2], b[2], f) / 255, lerp(a[3], b[3], f) / 255];
+    }
+  }
+  const l = s[s.length - 1];
+  return [l[1] / 255, l[2] / 255, l[3] / 255];
+}
+function cssRamp(pal) {
+  return 'linear-gradient(90deg,' + pal.stops.map(
+    s => `rgb(${s[1]},${s[2]},${s[3]}) ${(s[0] * 100).toFixed(0)}%`).join(',') + ')';
+}
+
+/* =============================================================================
+   2 · DATA LAYER — getting a real contact matrix into the browser
+   --------------------------------------------------------------------------
+   .hic files are far too big to download (the ENCODE map used here is ~69 GB), so
+   hic-straw reads them the way Juicebox does: byte-range requests for the header,
+   the index, and only the compressed blocks covering the region we ask for.
+   ========================================================================== */
+
+// hicstat's own edge function. ENCODE fronts www.encodeproject.org with a WAF rule
+// that rejects browser cross-origin requests, so the metadata lookup is proxied;
+// the S3 object it points at is public and CORS-open, and is read directly.
+const HIC_PROXY = 'https://pjrwcsbzsabikiezwter.supabase.co/functions/v1/hic-proxy';
+const VOLTRON_HOST = 'https://s.3dg.io';
+
+async function resolveSource(input) {
+  input = (input || '').trim();
+  if (!input) throw new Error('Enter an accession, URL or path first.');
+  if (/^https?:\/\//i.test(input)) return { url: input, label: input.split('/').pop() };
+
+  const up = input.toUpperCase();
+  if (/^ENCFF[A-Z0-9]{6}$/.test(up)) return resolveEncode(up);
+  if (/^[A-Z0-9]{6}$/.test(up)) return resolveEncode('ENCFF' + up);
+
+  if (input.startsWith('/') || /^[a-z]:[\\/]/i.test(input)) {
+    const clean = input.startsWith('/') ? input : '/' + input.replace(/\\/g, '/');
+    return { url: VOLTRON_HOST + clean, label: clean.split('/').filter(Boolean).pop() };
+  }
+  throw new Error('Not recognised. Use an ENCODE accession (ENCFF…), a full URL, or an absolute path.');
+}
+
+async function resolveEncode(accession) {
+  setStatus(`Resolving ${accession} on ENCODE…`);
+  const api = `https://www.encodeproject.org/files/${accession}/?format=json`;
+  const r = await fetch(`${HIC_PROXY}?url=${encodeURIComponent(api)}`, { headers: { Accept: 'application/json' } });
+  if (!r.ok) throw new Error(`ENCODE returned ${r.status} for ${accession}.`);
+  const m = await r.json();
+  if (m.file_format !== 'hic') throw new Error(`${accession} is a ${m.file_format} file, not .hic.`);
+  return {
+    url: m.cloud_metadata?.url || `https://www.encodeproject.org${m.href}`,
+    label: `${accession}${m.biosample_ontology?.term_name ? ' · ' + m.biosample_ontology.term_name : ''}`,
+    encode: m,
+  };
+}
+
+/* -------- the loaded file ---------------------------------------------------- */
+const Source = {
+  straw: null, meta: null, norms: ['NONE'], norm: 'NONE',
+  label: '', url: '', synthetic: false,
+};
+
+async function openFile(input) {
+  if (input === '__demo__') {
+    Source.straw = null; Source.synthetic = true; Source.url = ''; Source.label = 'synthetic demo genome';
+    Source.meta = { genomeId: 'demo', chromosomes: [{ index: 1, name: 'demoChr', size: 40_000_000 }],
+                    bpResolutions: [10000, 25000, 50000] };
+    Source.norms = ['NONE'];
+    return Source.meta;
+  }
+  const res = await resolveSource(input);
+  Source.url = res.url; Source.label = res.label; Source.synthetic = false;
+  setStatus('Reading .hic header…');
+  Source.straw = new Straw({ url: res.url });
+  const meta = await Source.straw.getMetaData();
+  Source.meta = meta;
+  try {
+    const n = await Source.straw.getNormalizationOptions();
+    Source.norms = (n && n.length) ? n : ['NONE'];
+  } catch { Source.norms = ['NONE']; }
+  return meta;
+}
+
+/* -------- pull one square region into a dense matrix ------------------------ */
+/* Returns { N, obs, binsize, chr, start, blank } where obs is a dense N*N
+   Float32Array. Hi-C matrices are symmetric and .hic only stores one triangle,
+   so every record is written to both (i,j) and (j,i).                          */
+async function loadRegion({ chr, start, binsize, N, norm }) {
+  const end = start + N * binsize;
+  const region = { chr, start, end };
+  const obs = new Float32Array(N * N);
+
+  let records;
+  if (Source.synthetic) {
+    records = syntheticRecords(N, Math.floor(start / binsize));
+  } else {
+    setStatus(`Streaming ${bp(N * binsize)} of ${chr} at ${bp(binsize)} bins…`);
+    records = await Source.straw.getContactRecords(norm, region, region, 'BP', binsize);
+  }
+
+  const b0 = Math.floor(start / binsize);
+  for (const r of records) {
+    const i = r.bin1 - b0, j = r.bin2 - b0;
+    if (i < 0 || j < 0 || i >= N || j >= N) continue;
+    const v = r.counts;
+    if (!isFinite(v)) continue;
+    obs[i * N + j] = v;
+    obs[j * N + i] = v;
+  }
+
+  /* Raw counts, used only as statistical support for loop calls. Normalized
+     values are not integers, so "at least K contacts" is meaningless on them. */
+  let raw = null;
+  if (!Source.synthetic && norm !== 'NONE') {
+    try {
+      const rr = await Source.straw.getContactRecords('NONE', region, region, 'BP', binsize);
+      raw = new Float32Array(N * N);
+      for (const r of rr) {
+        const i = r.bin1 - b0, j = r.bin2 - b0;
+        if (i < 0 || j < 0 || i >= N || j >= N) continue;
+        raw[i * N + j] = r.counts; raw[j * N + i] = r.counts;
+      }
+    } catch { raw = null; }
+  }
+  if (!raw) raw = obs;
+
+  /* Unmappable bins: no contacts at all in the whole row. Normalization vectors
+     drop these outright, which is exactly how real pipelines treat them. */
+  const blank = new Uint8Array(N);
+  for (let i = 0; i < N; i++) {
+    let s = 0;
+    for (let j = 0; j < N; j++) s += obs[i * N + j];
+    blank[i] = s > 0 ? 0 : 1;
+  }
+  return { N, obs, raw, blank, binsize, chr, start, norm };
+}
+
+/* -------- offline synthetic genome ----------------------------------------
+   Used by the demo preset and as a safety net when the network is unavailable.
+   TADs, a distance decay, an unmappable "centromere" and a set of planted loops
+   at TAD corners — so detection can be checked against known ground truth.   */
+let SYNTH_TRUTH = [];
+function syntheticRecords(N, b0) {
+  const rnd = mulberry32(20260803);
+  const bounds = [0];
+  while (bounds[bounds.length - 1] < N - 12) bounds.push(bounds[bounds.length - 1] + 11 + Math.floor(rnd() * 20));
+  bounds[bounds.length - 1] = N;
+
+  const tadOf = new Int32Array(N);
+  for (let t = 0; t < bounds.length - 1; t++)
+    for (let i = bounds[t]; i < Math.min(bounds[t + 1], N); i++) tadOf[i] = t;
+
+  const gapStart = Math.floor(N * 0.62), gapEnd = gapStart + 5;
+
+  const planted = [];
+  const farFromOthers = (i, j) => planted.every(([a, b]) => Math.abs(a - i) > 3 || Math.abs(b - j) > 3);
+  for (let t = 0; t < bounds.length - 2; t++) {
+    const a = bounds[t] + 1, b = bounds[t + 1] - 2;
+    if (b - a >= 6 && b < N && rnd() < 0.85 && farFromOthers(a, b)) planted.push([a, b]);
+  }
+  for (let k = 0; k < 5; k++) {
+    const i = 3 + Math.floor(rnd() * (N - 40)), j = i + 8 + Math.floor(rnd() * 26);
+    if (j < N - 2 && farFromOthers(i, j)) planted.push([i, j]);
+  }
+  SYNTH_TRUTH = planted.filter(([i, j]) =>
+    !(i >= gapStart && i < gapEnd) && !(j >= gapStart && j < gapEnd));
+
+  const recs = [];
+  for (let i = 0; i < N; i++) {
+    if (i >= gapStart && i < gapEnd) continue;
+    for (let j = i; j < N; j++) {
+      if (j >= gapStart && j < gapEnd) continue;
+      const d = j - i;
+      let v = 2200 / Math.pow(d + 1, 1.15);
+      if (tadOf[i] === tadOf[j]) v *= 1.9;
+      else v *= 0.72;
+      // nearest planted loop only — two anchors close together must not multiply
+      // into a pixel far brighter than any real loop
+      for (const [pi, pj] of SYNTH_TRUTH) {
+        if (Math.abs(i - pi) <= 1 && Math.abs(j - pj) <= 1) { v *= 7.5; break; }
+      }
+      v *= 0.62 + rnd() * 0.76;                       // multiplicative noise
+      const c = Math.max(0, Math.round(v));
+      if (c > 0) recs.push({ bin1: b0 + i, bin2: b0 + j, counts: c });
+    }
+  }
+  return recs;
+}
+
+/* =============================================================================
+   3 · ANALYSIS LAYER
+   Distance normalization, insulation (TAD boundaries), and loop calling.
+   ========================================================================== */
+/* Depth gate. Loop and TAD calling both compare a pixel to a local background,
+   which is meaningless when the neighbourhood holds a handful of reads: the
+   background rounds to zero and every ratio explodes. Measured on real files,
+   the near-diagonal band separates cleanly — the ENCODE map carries 29 contacts
+   per pixel at 25 kb and 10 at 10 kb, while a QC-depth map sits at 0.27 even
+   with 500 kb bins, where the median non-empty pixel is a single read. Below
+   this bar the contact map is still shown, because the contacts are real; what
+   is withheld is the structure calling, because it would be invented. */
+const MIN_BAND_MEAN = 3;      // contacts per pixel within 20 bins of the diagonal
+const MIN_BAND_FILL = 0.5;    // fraction of those pixels that are non-empty
+
+class HiCMatrix {
+  constructor(region) {
+    Object.assign(this, region);            // N, obs, raw, blank, binsize, chr, start, norm
+    this.expected = this.expectedByDistance();
+    this.oe = this.computeOE();
+    this.quality = this.assessDepth();
+    this.insulation = this.insulationProfile(8);
+    this.boundaries = this.quality.callable ? this.callBoundaries() : [];
+    this.loops = this.quality.callable ? this.callLoops() : [];
+  }
+
+  /* Read depth in the band where loops actually live. */
+  assessDepth() {
+    const { N, raw, blank } = this;
+    let nz = 0, tot = 0, sum = 0;
+    for (let i = 0; i < N; i++) {
+      if (blank[i]) continue;
+      for (let j = i + 2; j < Math.min(N, i + 21); j++) {
+        if (blank[j]) continue;
+        tot++;
+        const v = raw[i * N + j];
+        if (v > 0) nz++;
+        sum += v;
+      }
+    }
+    const fill = tot ? nz / tot : 0;
+    const mean = tot ? sum / tot : 0;
+    const callable = mean >= MIN_BAND_MEAN && fill >= MIN_BAND_FILL;
+    let why = '';
+    if (!callable) {
+      const bits = [];
+      if (mean < MIN_BAND_MEAN) bits.push(`only ${mean.toFixed(2)} contacts per pixel near the diagonal`);
+      if (fill < MIN_BAND_FILL) bits.push(`${(fill * 100).toFixed(0)}% of those pixels have any data at all`);
+      why = bits.join(', ');
+    }
+    return { fill, mean, callable, why };
+  }
+  at(m, i, j) { return m[i * this.N + j]; }
+  posOf(bin) { return this.start + bin * this.binsize; }
+  coordOf(bin) { return `${this.chr}:${commas(this.posOf(bin))}`; }
+
+  /* Mean contact frequency at each genomic separation, over mappable bins only.
+     This single vector is what "expected" means in Hi-C: the typical contact
+     level for two loci that far apart, which is what O/E divides out. */
+  expectedByDistance() {
+    const { N, obs, blank } = this;
+    const exp = new Float64Array(N);
+    for (let d = 0; d < N; d++) {
+      let s = 0, n = 0;
+      for (let i = 0; i + d < N; i++) {
+        if (blank[i] || blank[i + d]) continue;
+        s += obs[i * N + i + d]; n++;
+      }
+      exp[d] = n > 0 ? s / n : NaN;
+    }
+    // carry the last valid value across gaps, then smooth in log space so the
+    // long-distance tail (few pairs, noisy) does not create fake structure
+    let last = NaN;
+    for (let d = 0; d < N; d++) {
+      if (isFinite(exp[d]) && exp[d] > 0) last = exp[d]; else exp[d] = last;
+    }
+    const sm = new Float64Array(N);
+    for (let d = 0; d < N; d++) {
+      const w = d < 6 ? 0 : Math.min(3, Math.floor(d / 6));
+      let s = 0, n = 0;
+      for (let k = -w; k <= w; k++) {
+        const e = exp[clamp(d + k, 0, N - 1)];
+        if (isFinite(e) && e > 0) { s += Math.log(e); n++; }
+      }
+      sm[d] = n ? Math.exp(s / n) : (isFinite(exp[d]) ? exp[d] : 1);
+    }
+    return sm;
+  }
+
+  computeOE() {
+    const { N, obs, blank, expected } = this;
+    const oe = new Float32Array(N * N);
+    for (let i = 0; i < N; i++) {
+      if (blank[i]) continue;
+      for (let j = 0; j < N; j++) {
+        if (blank[j]) continue;
+        const e = expected[Math.abs(i - j)];
+        oe[i * N + j] = (e > 0) ? obs[i * N + j] / e : 0;
+      }
+    }
+    return oe;
+  }
+
+  /* Insulation score: for each bin, the mean O/E in a diamond window straddling
+     it. A locus that insulates its left side from its right side has few
+     cross-contacts, so the score dips — those dips are TAD boundaries. */
+  insulationProfile(W) {
+    const { N, oe, blank } = this;
+    const ins = new Float32Array(N).fill(NaN);
+    for (let i = W; i < N - W; i++) {
+      if (blank[i]) continue;
+      let s = 0, n = 0;
+      for (let a = i - W; a < i; a++) {
+        if (blank[a]) continue;
+        for (let b = i + 1; b <= i + W; b++) {
+          if (blank[b]) continue;
+          s += oe[a * N + b]; n++;
+        }
+      }
+      if (n > 0) ins[i] = Math.log2(Math.max(s / n, 1e-3));
+    }
+    return ins;
+  }
+
+  callBoundaries() {
+    const { N, insulation } = this;
+    const out = [];
+    for (let i = 3; i < N - 3; i++) {
+      const v = insulation[i];
+      if (!isFinite(v) || v > -0.12) continue;      // must actually be insulating
+      let isMin = true;
+      for (let k = -3; k <= 3; k++) {
+        const u = insulation[i + k];
+        if (k !== 0 && isFinite(u) && u < v) { isMin = false; break; }
+      }
+      if (isMin) out.push(i);
+    }
+    // thin out boundaries that landed within a few bins of each other
+    const kept = [];
+    for (const b of out) if (!kept.length || b - kept[kept.length - 1] > 4) kept.push(b);
+    return kept;
+  }
+
+  /* ---------------------------------------------------------------------------
+     Loop calling — a simplified HiCCUPS.
+     HiCCUPS asks whether a pixel is hotter than four different local
+     backgrounds: a donut ring around it, the lower-left quadrant, and the
+     horizontal and vertical bands through it. The donut catches ordinary
+     background, the lower-left catches TAD corners, the bands catch stripes.
+     A pixel must beat all four. The real method then fits Poisson models and
+     controls FDR across distance strata; this keeps the four-background
+     geometry and substitutes fixed ratio thresholds, which is enough to put
+     honest loops on the map but is not a substitute for running HiCCUPS.
+     ------------------------------------------------------------------------ */
+  callLoops(opt = {}) {
+    const { N, oe, raw, blank, binsize } = this;
+    const p = opt.p ?? 2;                       // half-width of the excluded peak
+    const w = opt.w ?? 5;                       // outer radius of the donut
+    const minD = opt.minD ?? Math.max(4, Math.ceil(40000 / binsize));
+    const maxD = opt.maxD ?? Math.min(N - 2, Math.ceil(3_000_000 / binsize) + 2);
+    /* Calibrated on ENCFF148QCR chr8:127-131 Mb at 25 kb: these give ~3 loops per
+       Mb, the density published loop lists land on, with a median of ~50 raw
+       contacts behind each call. Loosening minRaw to 12 triples the count with
+       calls resting on a dozen reads, which is noise wearing a beacon. */
+    const minEnr = opt.minEnr ?? 2.0;
+    const minOE = opt.minOE ?? 2.0;
+    const minRaw = opt.minRaw ?? 25;
+    const maxLoops = opt.maxLoops ?? 64;
+
+    const cands = [];
+    for (let i = w; i < N - w; i++) {
+      if (blank[i]) continue;
+      for (let j = i + minD; j < Math.min(N - w, i + maxD); j++) {
+        if (blank[j]) continue;
+        const v = oe[i * N + j];
+        if (v < minOE) continue;
+        if (raw[i * N + j] < minRaw) continue;
+
+        let dS = 0, dN = 0;      // donut
+        let lS = 0, lN = 0;      // lower-left quadrant
+        let hS = 0, hN = 0;      // horizontal band
+        let vS = 0, vN = 0;      // vertical band
+        for (let di = -w; di <= w; di++) {
+          const ii = i + di;
+          if (blank[ii]) continue;
+          for (let dj = -w; dj <= w; dj++) {
+            if (di === 0 && dj === 0) continue;
+            const jj = j + dj;
+            if (blank[jj]) continue;
+            const u = oe[ii * N + jj];
+            const inPeak = Math.abs(di) <= p && Math.abs(dj) <= p;
+            if (!inPeak && di !== 0 && dj !== 0) { dS += u; dN++; }
+            if (di >= 1 && dj <= -1 && !inPeak) { lS += u; lN++; }
+            if (di === 0 && Math.abs(dj) > p) { hS += u; hN++; }
+            if (dj === 0 && Math.abs(di) > p) { vS += u; vN++; }
+          }
+        }
+        if (dN < 12) continue;
+        const bgD = dS / dN;
+        const bgL = lN > 3 ? lS / lN : 0;
+        const bgH = hN > 2 ? hS / hN : 0;
+        const bgV = vN > 2 ? vS / vN : 0;
+        const bg = Math.max(bgD, bgL, bgH, bgV, 0.05);
+        const enr = v / bg;
+        if (enr < minEnr) continue;
+        cands.push({ i, j, oe: v, raw: raw[i * N + j], enr, bg, bgD, bgL, bgH, bgV });
+      }
+    }
+
+    /* Non-maximum suppression: a loop is one call, not the dozen neighbouring
+       pixels that also cleared the bar. Strongest first, then reject anything
+       inside the donut radius of an accepted call. */
+    cands.sort((a, b) => b.enr * b.oe - a.enr * a.oe);
+    const kept = [];
+    for (const c of cands) {
+      let near = false;
+      for (const k of kept) {
+        if (Math.abs(c.i - k.i) <= w && Math.abs(c.j - k.j) <= w) { near = true; break; }
+      }
+      if (!near) kept.push(c);
+      if (kept.length >= maxLoops) break;
+    }
+    kept.sort((a, b) => (a.i - b.i) || (a.j - b.j));
+    kept.forEach((l, n) => { l.id = n + 1; l.span = (l.j - l.i) * binsize; });
+    return kept;
+  }
+
+  /* Value driving terrain height & colour, in 0..1.
+     mode 'obs' is the observed matrix with no distance correction — the view that
+     collapses into a single diagonal ridge, which is the point of showing it. */
+  field(i, j, mode) {
+    if (this.blank[i] || this.blank[j]) return null;      // unmappable
+    if (mode === 'obs') {
+      const v = this.obs[i * this.N + j];
+      const t = Math.log10(v + 1) / Math.log10(this._rawMax() + 1);
+      return clamp(t, 0, 1);
+    }
+    const v = this.oe[i * this.N + j];
+    // log2 O/E from -3 (32x depleted) to +3 (8x enriched) spread over the ramp
+    return clamp((Math.log2(Math.max(v, 0.02)) + 3) / 6, 0, 1);
+  }
+  _rawMax() {
+    if (this._rmax == null) {
+      let m = 0;
+      for (let k = 0; k < this.obs.length; k++) if (this.obs[k] > m) m = this.obs[k];
+      this._rmax = m || 1;
+    }
+    return this._rmax;
+  }
+}
+
+/* =============================================================================
+   4 · WORLD — matrix to voxels
+   The matrix is a heightmap: X = bin i, Z = bin j, Y = enrichment. One mesh per
+   32x32 chunk, indexed geometry, and face shading baked straight into the vertex
+   colours so an unlit material can be used. That matters here: unlit means the
+   colour on screen is exactly the colour the palette assigned to the data, with
+   no light source quietly rescaling the heatmap.
+   ========================================================================== */
+/* Each matrix bin becomes a BIN_SCALE x BIN_SCALE patch of blocks. A bin is flat,
+   so it is still emitted as ONE quad however wide it is — the world gets
+   BIN_SCALE times longer to walk without any more geometry. It also spreads the
+   height change between neighbouring bins over several blocks, which is what
+   turns a spike into a slope you can climb.
+
+   HEIGHT_GAMMA is why loops read as mountains. Ordinary background is O/E = 1,
+   which sits at the middle of the colour ramp — mapped straight to height that
+   puts the entire boring majority of the map at half altitude, leaving loops
+   nowhere to tower above. Raising the normalised value to a power pushes the
+   background down into low plains and keeps the top of the range for the few
+   pixels that have earned it. Colour is left on the linear ramp so the legend
+   and the Juicebox palette still mean what they say. */
+const MAXH = 34;                 // tallest terrain column
+const HEIGHT_GAMMA = 2.4;
+const BIN_SCALE = 4;             // blocks per matrix bin
+const RIDGE_H = 1;               // TAD boundary ridge: a curb to step over, not a wall
+const CHUNK_BLOCKS = 64;         // blocks per chunk mesh
+const FACE_SHADE = { top: 1.0, x: 0.80, z: 0.66 };
+const VOID_COLOR = [0.035, 0.045, 0.07];
+const ROAD_TINT = 0.55;          // how strongly the diagonal road is whitened
+const BOUNDARY_COLOR = [0.10, 0.09, 0.14];
+
+const World = {
+  scene: null, matrix: null, height: null, tval: null, N: 0,
+  mode: 'oe', paletteKey: 'inferno', showBoundaries: true, smooth: true,
+  chunks: [], beacons: null, beaconSpots: null, boundaryGroup: null, isBoundary: null,
+  _mmImage: null, _mmKey: '', _chrs: null,
+};
+
+/* Which place the player is standing in. Both realms expose `bh`, `blocks` and
+   `scene`, so collision and rendering do not care which one is live. */
+let Active = World;
+
+/* Contact maps are noisy pixel to pixel, and at full vertical exaggeration that
+   noise becomes a spike field you cannot walk across: measured on real data, 64%
+   of steps between neighbouring blocks were too tall to climb and 8% of positions
+   had no way out at all. The kernel below is centre-weighted 4:2:1, so a lone
+   noisy pixel is pulled towards its surroundings while a genuine loop — a strong
+   dot with a hot core — keeps most of its height. Blank bins are excluded rather
+   than averaged in, so unmappable chasms keep their edges. */
+const SMOOTH_KERNEL = [[1, 2, 1], [2, 4, 2], [1, 2, 1]];
+
+function smoothField(src, N) {
+  const out = new Float32Array(N * N);
+  for (let i = 0; i < N; i++) {
+    for (let j = 0; j < N; j++) {
+      if (src[i * N + j] < 0) { out[i * N + j] = -1; continue; }
+      let s = 0, w = 0;
+      for (let di = -1; di <= 1; di++) {
+        const ii = i + di;
+        if (ii < 0 || ii >= N) continue;
+        for (let dj = -1; dj <= 1; dj++) {
+          const jj = j + dj;
+          if (jj < 0 || jj >= N) continue;
+          const v = src[ii * N + jj];
+          if (v < 0) continue;                     // never average a void in
+          const k = SMOOTH_KERNEL[di + 1][dj + 1];
+          s += v * k; w += k;
+        }
+      }
+      out[i * N + j] = w > 0 ? s / w : src[i * N + j];
+    }
+  }
+  return out;
+}
+
+function buildHeight() {
+  const m = World.matrix, N = m.N;
+  const h = new Int16Array(N * N);
+  let t = new Float32Array(N * N);
+  for (let i = 0; i < N; i++) {
+    for (let j = 0; j < N; j++) {
+      const f = m.field(i, j, World.mode);
+      t[i * N + j] = (f == null) ? -1 : f;
+    }
+  }
+  if (World.smooth) t = smoothField(t, N);
+  for (let k = 0; k < N * N; k++) {
+    h[k] = t[k] < 0 ? 1 : 2 + Math.round(Math.pow(t[k], HEIGHT_GAMMA) * (MAXH - 2));
+  }
+  World.height = h; World.tval = t; World.N = N;
+  World.blocks = N * BIN_SCALE;          // world edge length in blocks
+  buildBlockField();
+}
+
+/* ---------------------------------------------------------------------------
+   Per-block terrain.
+   The data only knows bins, but walking happens block by block, and a bin-wide
+   flat terrace means every height change lands in one edge — a wall you either
+   teleport up or get stopped by. Interpolating the bin heights across the blocks
+   inside each bin turns that single edge into a gradual ramp, which is what makes
+   the ground walkable instead of a staircase of cliffs. Colour still comes from
+   the bin, so the map remains a readable heatmap of 4x4 patches.
+   ------------------------------------------------------------------------ */
+function buildBlockField() {
+  const N = World.N, B = BIN_SCALE, S = World.blocks;
+  const hb = World.height, t = World.tval;
+
+  /* Unmappable bins sit at height 1. Interpolating towards that would drag a
+     crater into the surrounding land, so slopes are computed from a filled copy
+     where voids borrow the local level, and the void itself is stamped back in
+     afterwards by nearest-bin lookup. */
+  const fill = new Float32Array(N * N);
+  let sum = 0, cnt = 0;
+  for (let k = 0; k < N * N; k++) if (t[k] >= 0) { sum += hb[k]; cnt++; }
+  const mean = cnt ? sum / cnt : 2;
+  for (let i = 0; i < N; i++) {
+    for (let j = 0; j < N; j++) {
+      const k = i * N + j;
+      if (t[k] >= 0) { fill[k] = hb[k]; continue; }
+      let s = 0, n = 0;
+      for (let di = -2; di <= 2; di++) for (let dj = -2; dj <= 2; dj++) {
+        const ii = i + di, jj = j + dj;
+        if (ii < 0 || jj < 0 || ii >= N || jj >= N) continue;
+        const kk = ii * N + jj;
+        if (t[kk] >= 0) { s += hb[kk]; n++; }
+      }
+      fill[k] = n ? s / n : mean;
+    }
+  }
+
+  const bh = new Int16Array(S * S);
+  const isVoid = new Uint8Array(S * S);
+  for (let x = 0; x < S; x++) {
+    const fx = x / B - 0.5;
+    const i0 = Math.floor(fx), tx = fx - i0;
+    const ia = clamp(i0, 0, N - 1), ib = clamp(i0 + 1, 0, N - 1);
+    const iNear = tx < 0.5 ? ia : ib;
+    for (let z = 0; z < S; z++) {
+      const fz = z / B - 0.5;
+      const j0 = Math.floor(fz), tz = fz - j0;
+      const ja = clamp(j0, 0, N - 1), jb = clamp(j0 + 1, 0, N - 1);
+      const jNear = tz < 0.5 ? ja : jb;
+      const o = x * S + z;
+      if (t[iNear * N + jNear] < 0) { bh[o] = 1; isVoid[o] = 1; continue; }
+      const top = lerp(fill[ia * N + ja], fill[ib * N + ja], tx);
+      const bot = lerp(fill[ia * N + jb], fill[ib * N + jb], tx);
+      bh[o] = Math.max(1, Math.round(lerp(top, bot, tz)));
+    }
+  }
+  World.bh = bh; World.bvoid = isVoid;
+
+  // one colour per bin, looked up per block — computing the ramp per block would
+  // mean half a million ramp evaluations every rebuild
+  const cols = new Float32Array(N * N * 3);
+  for (let i = 0; i < N; i++) for (let j = 0; j < N; j++) {
+    const c = columnColor(i, j), k = (i * N + j) * 3;
+    cols[k] = c[0]; cols[k + 1] = c[1]; cols[k + 2] = c[2];
+  }
+  World.binColors = cols;
+}
+
+function blockTexture() {
+  const S = 16, cv = document.createElement('canvas');
+  cv.width = cv.height = S;
+  const c = cv.getContext('2d');
+  const rnd = mulberry32(7);
+  c.fillStyle = '#ffffff'; c.fillRect(0, 0, S, S);
+  for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) {
+    const n = 0.88 + rnd() * 0.12;
+    c.fillStyle = `rgba(0,0,0,${(1 - n).toFixed(3)})`;
+    c.fillRect(x, y, 1, 1);
+  }
+  c.strokeStyle = 'rgba(0,0,0,0.16)'; c.lineWidth = 1;
+  c.strokeRect(0.5, 0.5, S - 1, S - 1);
+  const tex = new THREE.CanvasTexture(cv);
+  tex.magFilter = THREE.NearestFilter;
+  tex.minFilter = THREE.NearestMipmapNearestFilter;
+  tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+/* =============================================================================
+   4c · ENTITY TEXTURE FOUNDRY
+   Every texture is drawn here at 16x16 and left unfiltered, so swords, mobs and
+   chests read as pixel art rather than flat plastic. Nothing is loaded from disk;
+   this file has to stay self-contained.
+   ========================================================================== */
+const TEX = {};
+
+function pixTex(draw, size = 16) {
+  const cv = document.createElement('canvas');
+  cv.width = cv.height = size;
+  const c = cv.getContext('2d');
+  draw(c, size);
+  const t = new THREE.CanvasTexture(cv);
+  t.magFilter = THREE.NearestFilter;
+  t.minFilter = THREE.NearestMipmapNearestFilter;
+  t.colorSpace = THREE.SRGBColorSpace;
+  return t;
+}
+const px = (c, x, y, col, w = 1, h = 1) => { c.fillStyle = col; c.fillRect(x, y, w, h); };
+function noiseOver(c, S, rngSeed, amt, dark = true) {
+  const rnd = mulberry32(rngSeed);
+  for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) {
+    if (rnd() > amt) continue;
+    const a = (0.10 + rnd() * 0.22).toFixed(3);
+    px(c, x, y, dark ? `rgba(0,0,0,${a})` : `rgba(255,255,255,${a})`);
+  }
+}
+
+function initEntityTextures() {
+  // ---- sword blade: white so a material tint can colour it, with a bright fuller
+  TEX.blade = pixTex((c, S) => {
+    px(c, 0, 0, '#c9ccd4', S, S);
+    for (let y = 0; y < S; y++) {
+      px(c, 0, y, '#8d919b');                       // dark left bevel
+      px(c, S - 1, y, '#757982');                   // darker right bevel
+      px(c, Math.floor(S / 2) - 1, y, '#ffffff', 2);// polished centre line
+    }
+    noiseOver(c, S, 11, 0.22);
+  });
+  // ---- hilt / handle: bound leather over wood
+  TEX.hilt = pixTex((c, S) => {
+    px(c, 0, 0, '#4a3a2a', S, S);
+    for (let y = 0; y < S; y += 3) px(c, 0, y, '#33271b', S, 1);
+    noiseOver(c, S, 23, 0.3);
+  });
+  /* ---- ghost. Both textures carry their own alpha: the shroud fades towards its
+     hem so the thing looks like vapour rather than a draped sheet, and the face is
+     transparent except for the glow, so it can sit on a rounded head. */
+  TEX.ghost = pixTex((c, S) => {
+    const rnd = mulberry32(211);
+    for (let y = 0; y < S; y++) {
+      // more solid at the top, dissolving towards the trailing edge
+      const base = 0.9 - (y / S) * 0.62;
+      for (let x = 0; x < S; x++) {
+        const wisp = 0.82 + Math.sin((x * 1.7 + y * 0.6) * 0.55) * 0.18;
+        const a = clamp(base * wisp * (0.86 + rnd() * 0.28), 0.05, 1);
+        const t = 226 + Math.floor(rnd() * 24);
+        px(c, x, y, `rgba(${t - 20},${t - 4},255,${a.toFixed(3)})`);
+      }
+    }
+    for (let k = 0; k < 12; k++) {          // brighter streaks running down it
+      const x = Math.floor(rnd() * S);
+      for (let y = 0; y < S; y++) px(c, x, y, `rgba(255,255,255,${(0.1 + rnd() * 0.16).toFixed(3)})`);
+    }
+  }, 32);
+  TEX.ghostFace = pixTex((c, S) => {
+    c.clearRect(0, 0, S, S);                // everything but the glow stays invisible
+    const eye = (ex, ey) => {
+      px(c, ex, ey, 'rgba(120,240,255,0.5)', 7, 7);
+      px(c, ex + 1, ey + 1, 'rgba(190,250,255,0.85)', 5, 5);
+      px(c, ex + 2, ey + 2, 'rgba(255,255,255,0.98)', 3, 3);
+    };
+    eye(5, 10); eye(20, 10);
+    // a hollow, drawn-open mouth
+    px(c, 12, 21, 'rgba(120,235,255,0.4)', 8, 6);
+    px(c, 13, 22, 'rgba(60,180,220,0.55)', 6, 4);
+    px(c, 14, 23, 'rgba(20,90,130,0.6)', 4, 2);
+  }, 32);
+
+  // ---- potion liquid: dark red with a few rising bubbles
+  TEX.potion = pixTex((c, S) => {
+    px(c, 0, 0, '#d8304c', S, S);
+    const rnd = mulberry32(97);
+    for (let k = 0; k < 26; k++)
+      px(c, Math.floor(rnd() * S), Math.floor(rnd() * S), rnd() < 0.5 ? '#a81f38' : '#ff7a92', 1, 1);
+    px(c, 0, 0, 'rgba(255,255,255,0.18)', S, 2);      // meniscus highlight
+    noiseOver(c, S, 101, 0.2);
+  });
+
+  // ---- chest: planks with iron bands
+  const planks = (c, S) => {
+    px(c, 0, 0, '#8a5a2b', S, S);
+    for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) {
+      if ((x * 7 + y * 13) % 11 === 0) px(c, x, y, '#7a4e24');
+    }
+    px(c, 0, 5, '#6b4420', S, 1);
+    px(c, 0, 11, '#6b4420', S, 1);
+    noiseOver(c, S, 83, 0.28);
+  };
+  TEX.chestSide = pixTex((c, S) => {
+    planks(c, S);
+    px(c, 0, 7, '#55585f', S, 2);                   // iron band
+    px(c, 0, 7, '#787c85', S, 1);
+  });
+  TEX.chestTop = pixTex((c, S) => {
+    planks(c, S);
+    px(c, 7, 0, '#55585f', 2, S);
+    px(c, 7, 0, '#787c85', 1, S);
+  });
+  TEX.chestFront = pixTex((c, S) => {
+    planks(c, S);
+    px(c, 0, 7, '#55585f', S, 2);
+    px(c, 6, 5, '#3c3f45', 4, 6);                   // lock plate
+    px(c, 6, 5, '#f9c545', 4, 1);
+    px(c, 7, 7, '#1a1c20', 2, 2);                   // keyhole
+    px(c, 7, 9, '#1a1c20', 1, 2);
+  });
+}
+
+function columnColor(i, j) {
+  const N = World.N, pal = PALETTES[World.paletteKey];
+  const t = World.tval[i * N + j];
+  if (t < 0) return VOID_COLOR.slice();
+  let c = rampColor(pal, t);
+  if (i === j) {                                     // the genome axis itself
+    c = [lerp(c[0], 0.94, ROAD_TINT), lerp(c[1], 0.95, ROAD_TINT), lerp(c[2], 1.0, ROAD_TINT)];
+  }
+  // faint per-column dither so large flat plateaus still read as blocks
+  const d = 0.965 + ((i * 73856093 ^ j * 19349663) & 255) / 255 * 0.07;
+  return [clamp(c[0] * d, 0, 1), clamp(c[1] * d, 0, 1), clamp(c[2] * d, 0, 1)];
+}
+
+function buildChunkMesh(cx, cz, material) {
+  const S = World.blocks, N = World.N, B = BIN_SCALE;
+  const bh = World.bh, bvoid = World.bvoid, cols = World.binColors;
+  const bnd = World.isBoundary, showB = World.showBoundaries;
+  const pos = [], col = [], uv = [], idx = [];
+  const x0 = cx * CHUNK_BLOCKS, z0 = cz * CHUNK_BLOCKS;
+  const x1 = Math.min(x0 + CHUNK_BLOCKS, S), z1 = Math.min(z0 + CHUNK_BLOCKS, S);
+
+  const hAt = (x, z) => (x < 0 || z < 0 || x >= S || z >= S) ? 0 : bh[x * S + z];
+  const binOf = w => Math.min(N - 1, (w / B) | 0);
+
+  /* A block takes its bin's colour, darkened where a TAD boundary crosses it —
+     boundaries are painted on the ground now rather than raised into walls, so
+     they stay readable without blocking a walk. The dither keeps a smooth slope
+     looking like separate blocks. */
+  const _c = [0, 0, 0];
+  function shadeOf(x, z) {
+    const o = x * S + z;
+    if (bvoid[o]) { _c[0] = VOID_COLOR[0]; _c[1] = VOID_COLOR[1]; _c[2] = VOID_COLOR[2]; return _c; }
+    const bi = binOf(x), bj = binOf(z), k = (bi * N + bj) * 3;
+    let r = cols[k], g = cols[k + 1], b = cols[k + 2];
+    if (showB && bnd && (bnd[bi] || bnd[bj])) {
+      r = lerp(r, BOUNDARY_COLOR[0], 0.72);
+      g = lerp(g, BOUNDARY_COLOR[1], 0.72);
+      b = lerp(b, BOUNDARY_COLOR[2], 0.72);
+    }
+    const d = 0.955 + ((((x * 73856093) ^ (z * 19349663)) & 255) / 255) * 0.09;
+    _c[0] = clamp(r * d, 0, 1); _c[1] = clamp(g * d, 0, 1); _c[2] = clamp(b * d, 0, 1);
+    return _c;
+  }
+
+  /* Takes bare numbers rather than corner arrays on purpose: this runs about half a
+     million times per rebuild, and allocating four little arrays plus an iterator
+     each time was the single biggest cost in building the world. */
+  function quad(x0, y0, z0, x1, y1, z1, x2, y2, z2, x3, y3, z3, r, g, b, uw, uh) {
+    const base = pos.length / 3;
+    pos.push(x0, y0, z0, x1, y1, z1, x2, y2, z2, x3, y3, z3);
+    col.push(r, g, b, r, g, b, r, g, b, r, g, b);
+    uv.push(0, 0, uw, 0, uw, uh, 0, uh);
+    idx.push(base, base + 1, base + 2, base, base + 2, base + 3);
+  }
+
+  /* Top faces, merged into runs along Z while height, bin and void state agree.
+     Wound counter-clockwise seen from above so the normal points up (+Y) — the
+     reverse order makes every piece of ground invisible from standing height. */
+  for (let x = x0; x < x1; x++) {
+    let z = z0;
+    while (z < z1) {
+      const o = x * S + z, h = bh[o], bj = binOf(z), v = bvoid[o];
+      let z2 = z + 1;
+      while (z2 < z1 && bh[x * S + z2] === h && binOf(z2) === bj && bvoid[x * S + z2] === v) z2++;
+      const len = z2 - z;
+      const c = shadeOf(x, z), s = FACE_SHADE.top;
+      quad(x, h, z, x, h, z + len, x + 1, h, z + len, x + 1, h, z,
+           c[0] * s, c[1] * s, c[2] * s, len, 1);
+      z = z2;
+    }
+  }
+
+  // sides, one per exposed block edge; on smooth ground most of these are 1 tall
+  for (let x = x0; x < x1; x++) {
+    for (let z = z0; z < z1; z++) {
+      const h = bh[x * S + z];
+      const px = hAt(x + 1, z), mx = hAt(x - 1, z), pz = hAt(x, z + 1), mz = hAt(x, z - 1);
+      if (h <= px && h <= mx && h <= pz && h <= mz) continue;
+      const c = shadeOf(x, z);
+      const sx = FACE_SHADE.x, sz = FACE_SHADE.z;
+      const rx = c[0] * sx, gx = c[1] * sx, bx = c[2] * sx;
+      const rz = c[0] * sz, gz = c[1] * sz, bz = c[2] * sz;
+      if (h > px) quad(x + 1, h, z, x + 1, h, z + 1, x + 1, px, z + 1, x + 1, px, z, rx, gx, bx, 1, h - px);
+      if (h > mx) quad(x, h, z + 1, x, h, z, x, mx, z, x, mx, z + 1, rx, gx, bx, 1, h - mx);
+      if (h > pz) quad(x + 1, h, z + 1, x, h, z + 1, x, pz, z + 1, x + 1, pz, z + 1, rz, gz, bz, 1, h - pz);
+      if (h > mz) quad(x, h, z, x + 1, h, z, x + 1, mz, z, x, mz, z, rz, gz, bz, 1, h - mz);
+    }
+  }
+
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+  g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+  g.setIndex(idx);
+  g.computeBoundingSphere();
+  return new THREE.Mesh(g, material);
+}
+
+let TERRAIN_MAT = null;
+
+function rebuildTerrain() {
+  World.isBoundary = new Uint8Array(World.matrix.N);
+  for (const b of World.matrix.boundaries) World.isBoundary[b] = 1;
+  buildHeight();
+  for (const m of World.chunks) { m.geometry.dispose(); World.scene.remove(m); }
+  World.chunks = [];
+  if (!TERRAIN_MAT) {
+    TERRAIN_MAT = new THREE.MeshBasicMaterial({ vertexColors: true, map: blockTexture() });
+  }
+  const nc = Math.ceil(World.blocks / CHUNK_BLOCKS);
+  for (let cx = 0; cx < nc; cx++) for (let cz = 0; cz < nc; cz++) {
+    const mesh = buildChunkMesh(cx, cz, TERRAIN_MAT);
+    World.scene.add(mesh); World.chunks.push(mesh);
+  }
+  buildBeacons();
+  applyPaletteToScene();
+}
+
+/* Loop beacons: a bright pillar plus a tall translucent beam, mirrored into both
+   triangles so the world stays symmetric like the matrix it came from. */
+/* A beacon's colour is its progress: untouched, cleared, or failed. Each beacon
+   owns its materials rather than sharing one set, because they have to be recoloured
+   one loop at a time. */
+const BEACON_STATE = {
+  new:  { pillar: 0x8ff6ff, core: 0xffffff, beam: 0x5fe3f5, css: '95,227,245' },
+  won:  { pillar: 0x74f59a, core: 0xe8fff0, beam: 0x2fd469, css: '116,245,154' },
+  lost: { pillar: 0xff8f86, core: 0xfff0ee, beam: 0xe0402c, css: '255,143,134' },
+};
+
+function beaconMats(state) {
+  const c = BEACON_STATE[state] || BEACON_STATE.new;
+  return {
+    pillar: new THREE.MeshBasicMaterial({ color: c.pillar }),
+    core: new THREE.MeshBasicMaterial({ color: c.core }),
+    beam: new THREE.MeshBasicMaterial({
+      color: c.beam, transparent: true, opacity: 0.16,
+      depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide }),
+  };
+}
+
+/* Record how a loop went and repaint both of its beacons. Won loops are finished
+   for good; lost ones stay open so they can be tried again. */
+function setLoopState(loop, state) {
+  loop.state = state;
+  const c = BEACON_STATE[state] || BEACON_STATE.new;
+  for (const s of World.beaconSpots || []) {
+    if (s.loop !== loop || !s.mats) continue;
+    s.mats.pillar.color.setHex(c.pillar);
+    s.mats.core.color.setHex(c.core);
+    s.mats.beam.color.setHex(c.beam);
+  }
+  updateLoopCounter();
+  saveActiveWorld();          // a cleared or failed loop is worth persisting at once
+}
+
+function updateLoopCounter() {
+  const m = World.matrix;
+  if (!m) return;
+  const done = m.loops.filter(l => l.state === 'won').length;
+  const lost = m.loops.filter(l => l.state === 'lost').length;
+  $('ro-loops').textContent = `${m.loops.length} called · ${done} done` +
+    (lost ? ` · ${lost} failed` : '') +
+    (Source.synthetic ? ` / ${SYNTH_TRUTH.length} planted` : '');
+}
+
+function buildBeacons() {
+  if (World.beacons) {
+    World.scene.remove(World.beacons);
+    World.beacons.traverse(o => o.geometry && o.geometry.dispose());
+  }
+  const g = new THREE.Group();
+  const B = BIN_SCALE;
+  World.beaconSpots = [];
+  for (const L of World.matrix.loops) {
+    if (!L.state) L.state = 'new';
+    // one material set per loop, shared by its two mirrored beacons
+    const mats = beaconMats(L.state);
+    for (const [bi, bj] of [[L.i, L.j], [L.j, L.i]]) {
+      const wx = (bi + 0.5) * B, wz = (bj + 0.5) * B;
+      const h = groundTop(wx, wz);
+      const pillar = new THREE.Mesh(new THREE.BoxGeometry(1.4, 8, 1.4), mats.pillar);
+      pillar.position.set(wx, h + 4, wz);
+      g.add(pillar);
+      const core = new THREE.Mesh(new THREE.BoxGeometry(0.8, 0.8, 0.8), mats.core);
+      core.position.set(wx, h + 8.8, wz);
+      g.add(core);
+      // a short local glow, not a sky-high pillar — wayfinding is the overlay's job
+      const beam = new THREE.Mesh(new THREE.BoxGeometry(1.1, 60, 1.1), mats.beam);
+      beam.position.set(wx, h + 30, wz);
+      g.add(beam);
+      World.beaconSpots.push({ bi, bj, wx, wz, loop: L, mats });
+    }
+  }
+  World.beacons = g;
+  World.scene.add(g);
+}
+
+function applyPaletteToScene() {
+  const pal = PALETTES[World.paletteKey];
+  World.scene.background = new THREE.Color(pal.sky);
+  // fog is temporarily detached in map view, so it may legitimately be absent
+  const fog = World.scene.fog || SAVED_FOG;
+  if (fog) fog.color = new THREE.Color(pal.fog);
+  $('legend-bar').style.background = cssRamp(pal);
+}
+
+/* =============================================================================
+   4b · GAME MODE
+   Explorer is the real game: on foot, no shortcuts. Testing keeps flight and loop
+   teleporting so the map can be checked without walking it.
+   ========================================================================== */
+const Game = {
+  mode: 'explorer',
+  get testing() { return this.mode === 'testing'; },
+};
+
+/* =============================================================================
+   5 · PLAYER
+   The world is a pure heightmap, so collision is a lookup rather than a voxel
+   raycast: the ground under you is simply the column you are standing over.
+   ========================================================================== */
+const Player = {
+  pos: new THREE.Vector3(), vel: new THREE.Vector3(),
+  hvx: 0, hvz: 0,                    // horizontal velocity, so movement has weight
+  yaw: 0, pitch: 0, fly: false, onGround: false, mapView: false, savedY: 0,
+  camY: null,                        // eased eye height, so a step reads as a slope
+  hp: 20, maxHp: 20, invuln: 0, dead: false, sprinting: false,
+};
+/* Minecraft movement. A small rise is stepped over without thinking about it and
+   a full block needs a jump — the old 4-block auto-step let the player levitate up
+   walls, which is what made the terrain feel wrong. JUMP against this GRAVITY
+   clears 1.23 blocks, near enough Minecraft's 1.25. */
+/* PLAYER_R matters more than it looks. With a zero-width player the eye can be
+   pressed flat against the face of a taller block, and the 0.1 near plane then
+   clips that face away — which is what "seeing through blocks" actually was.
+   Minecraft's player is 0.6 wide; keeping 0.34 of clearance means the near plane
+   never reaches a wall. */
+const EYE = 1.62, STEP_UP = 0.6, GRAVITY = 30, JUMP = 8.6, PLAYER_R = 0.34;
+// ground speeds match the other Minecraft project exactly; flight is faster here
+// because a contact map is 768 blocks across
+const SPEED_WALK = 4.3, SPEED_SPRINT = 5.9, SPEED_FLY = 22, SPEED_FLY_SPRINT = 38;
+const GROUND_GRIP = 16, AIR_GRIP = 2.2;   // how fast velocity reaches the target
+
+/* Look state. `lookYaw`/`lookPitch` are where the mouse has asked to be; Player.yaw
+   and .pitch chase them, which is what smooths the motion. */
+let lookYaw = 0, lookPitch = 0, lookSkip = 0;
+const LOOK_SENS = 0.0022, MAX_LOOK_DELTA = 140, LOOK_SMOOTH = 32;
+const FOV_BASE = 74, FOV_SPRINT = 81;
+
+function setLook(yaw, pitch) {
+  Player.yaw = lookYaw = yaw;
+  Player.pitch = lookPitch = pitch;
+}
+
+/* Sprint, as in the other project: double-tap W inside the window, cancelled the
+   moment W is released or you stop moving. */
+const SPRINT_TAP_MS = 320;
+let lastWTap = 0, sprintShown = false;
+function noteWTap(now) {
+  if (now - lastWTap < SPRINT_TAP_MS) { Player.sprinting = true; lastWTap = 0; }
+  else lastWTap = now;
+}
+
+const keys = Object.create(null);
+
+/* Block coordinates in, bin index out. Everything the player touches is in blocks;
+   everything the data knows is in bins. */
+const binAt = w => clamp(Math.floor(w / BIN_SCALE), 0, World.N - 1);
+const binCentreBlock = i => (i + 0.5) * BIN_SCALE;
+
+/* Ground level at a block. Boundaries are painted rather than raised, so nothing
+   is added on top and there is no invisible curb to trip over. */
+function groundTop(x, z) {
+  const S = Active.blocks;
+  const bx = clamp(Math.floor(x), 0, S - 1), bz = clamp(Math.floor(z), 0, S - 1);
+  return Active.bh[bx * S + bz];
+}
+function insideWorld(x, z) {
+  const S = Active.blocks;
+  return x >= 0 && z >= 0 && x < S && z < S;
+}
+
+/* Highest ground under the player's footprint rather than under a single point,
+   so the body cannot overlap a block it should be standing against. */
+function groundUnderBody(x, z) {
+  const R = PLAYER_R;
+  return Math.max(
+    groundTop(x - R, z - R), groundTop(x + R, z - R),
+    groundTop(x - R, z + R), groundTop(x + R, z + R));
+}
+
+function tryMove(dx, dz) {
+  const feet = Player.pos.y;
+  // axis-separated so you slide along cliffs instead of sticking to them
+  for (const [ax, az] of [[dx, 0], [0, dz]]) {
+    if (ax === 0 && az === 0) continue;
+    const nx = Player.pos.x + ax, nz = Player.pos.z + az;
+    if (!insideWorld(nx, nz)) { if (ax) Player.hvx = 0; else Player.hvz = 0; continue; }
+    if (!Player.fly) {
+      /* Anything higher than a step is a wall — unless we are already airborne
+         above it, which is how jumping onto a ledge works. Tested against the
+         whole footprint so the eye is never pushed into a block face. */
+      if (groundUnderBody(nx, nz) > feet + STEP_UP) {
+        if (ax) Player.hvx = 0; else Player.hvz = 0;
+        continue;
+      }
+    }
+    Player.pos.x = nx; Player.pos.z = nz;
+  }
+}
+
+function updatePlayer(dt) {
+  if (Player.mapView) return;
+  const sinY = Math.sin(Player.yaw), cosY = Math.cos(Player.yaw);
+  let fwd = 0, side = 0;
+  if (keys['w']) fwd += 1;
+  if (keys['s']) fwd -= 1;
+  if (keys['a']) side -= 1;
+  if (keys['d']) side += 1;
+  const len = Math.hypot(fwd, side);
+  if (len > 0) { fwd /= len; side /= len; } else Player.sprinting = false;   // stopping ends a sprint
+
+  const speed = Player.fly
+    ? (Player.sprinting ? SPEED_FLY_SPRINT : SPEED_FLY)
+    : (Player.sprinting ? SPEED_SPRINT : SPEED_WALK);
+  const tvx = (-sinY * fwd + cosY * side) * speed;
+  const tvz = (-cosY * fwd - sinY * side) * speed;
+
+  // ease velocity towards the target — instant changes are what make movement
+  // feel like a spreadsheet cursor rather than a body
+  const grip = (Player.onGround || Player.fly) ? GROUND_GRIP : AIR_GRIP;
+  const k = Math.min(1, dt * grip);
+  Player.hvx += (tvx - Player.hvx) * k;
+  Player.hvz += (tvz - Player.hvz) * k;
+  tryMove(Player.hvx * dt, Player.hvz * dt);
+
+  if (Player.fly) {
+    let vy = 0;
+    if (keys[' ']) vy += 1;
+    if (keys['shift']) vy -= 1;
+    Player.pos.y += vy * speed * dt;
+    Player.vel.y = 0;
+    Player.onGround = false;
+    const top = groundTop(Player.pos.x, Player.pos.z);
+    if (Player.pos.y < top) Player.pos.y = top;
+  } else {
+    Player.vel.y -= GRAVITY * dt;
+    Player.pos.y += Player.vel.y * dt;
+    const top = groundTop(Player.pos.x, Player.pos.z);
+    if (Player.pos.y <= top) {
+      Player.pos.y = top; Player.vel.y = 0; Player.onGround = true;
+      if (keys[' ']) Player.vel.y = JUMP;
+    } else Player.onGround = false;
+  }
+  Player.pos.y = clamp(Player.pos.y, 0, 600);
+  Player.pos.x = clamp(Player.pos.x, 0.001, World.blocks - 0.001);
+  Player.pos.z = clamp(Player.pos.z, 0.001, World.blocks - 0.001);
+
+  // chase the mouse target rather than snapping to it: this is what makes looking
+  // around smooth instead of jittery
+  const lk = Math.min(1, dt * LOOK_SMOOTH);
+  Player.yaw += (lookYaw - Player.yaw) * lk;
+  Player.pitch += (lookPitch - Player.pitch) * lk;
+
+  // sprinting widens the view a little, as in the other project
+  const wantFov = Player.sprinting ? FOV_SPRINT : FOV_BASE;
+  if (Math.abs(camera.fov - wantFov) > 0.05) {
+    camera.fov += (wantFov - camera.fov) * Math.min(1, dt * 8);
+    camera.updateProjectionMatrix();
+  }
+  if (Player.sprinting !== sprintShown) {          // only touch the DOM on a change
+    sprintShown = Player.sprinting;
+    $('sprint-badge').style.display = sprintShown ? 'block' : 'none';
+  }
+
+  // ease the eye height towards the physical one so climbing a step or landing
+  // is a smooth rise rather than a jump cut
+  if (Player.camY == null || Player.fly) Player.camY = Player.pos.y;
+  else {
+    Player.camY += (Player.pos.y - Player.camY) * Math.min(1, dt * 20);
+    // never let the smoothing drop the eye far enough to sink into the step just
+    // climbed — that is the other way to end up looking inside the terrain
+    Player.camY = Math.max(Player.camY, Player.pos.y - 0.55);
+    if (Math.abs(Player.pos.y - Player.camY) < 0.02) Player.camY = Player.pos.y;
+  }
+}
+
+function applyCamera(cam) {
+  if (Player.mapView) {
+    const S = World.blocks, c = S / 2;
+    cam.position.set(c, S * 0.72 + 40, c + 0.01);
+    cam.up.set(0, 0, -1);
+    cam.lookAt(c, 0, c);
+    cam.up.set(0, 1, 0);
+    return;
+  }
+  cam.position.set(Player.pos.x, (Player.camY ?? Player.pos.y) + EYE, Player.pos.z);
+  cam.rotation.set(0, 0, 0);
+  cam.rotateY(Player.yaw);
+  cam.rotateX(Player.pitch);
+}
+
+/* =============================================================================
+   5b · ITEMS, RARITY, INVENTORY
+   Damage scales with rarity, attack speed with the blade family, and DPS is just
+   the product — so a fast Uncommon can genuinely beat a slow Rare, which is what
+   makes the loot wheel worth watching.
+   ========================================================================== */
+const RARITY = {
+  common:    { name: 'Common',    css: '#b9c0cc', hex: 0xb9c0cc, weight: 100, mult: 1.00 },
+  uncommon:  { name: 'Uncommon',  css: '#5fd97a', hex: 0x5fd97a, weight: 52,  mult: 1.45 },
+  rare:      { name: 'Rare',      css: '#5aa9f5', hex: 0x5aa9f5, weight: 24,  mult: 2.05 },
+  epic:      { name: 'Epic',      css: '#b96ff0', hex: 0xb96ff0, weight: 9,   mult: 2.90 },
+  legendary: { name: 'Legendary', css: '#f9b23c', hex: 0xf9b23c, weight: 3,   mult: 4.20 },
+};
+const RARITY_ORDER = ['common', 'uncommon', 'rare', 'epic', 'legendary'];
+
+const SWORD_BASES = {
+  wood:    { name: 'Wooden Sword',   dmg: 4,  spd: 1.6, tint: 0x9a6b3f },
+  stone:   { name: 'Stone Sword',    dmg: 5,  spd: 1.6, tint: 0x8f9199 },
+  iron:    { name: 'Iron Sword',     dmg: 6,  spd: 1.6, tint: 0xd6d9de },
+  gold:    { name: 'Golden Sword',   dmg: 5,  spd: 2.1, tint: 0xf2c14e },
+  diamond: { name: 'Diamond Sword',  dmg: 7,  spd: 1.7, tint: 0x5ce1e6 },
+  // only ever dropped by a loop summit chest
+  cohesin: { name: 'Cohesin Blade',  dmg: 9,  spd: 1.9, tint: 0x7ef7ff },
+  ctcf:    { name: 'CTCF Anchor',    dmg: 12, spd: 1.5, tint: 0xffc4f0 },
+};
+
+/* Found lying around the contact map: plain metal, ordinary rarities. */
+const OVERWORLD_POOL = [
+  { base: 'wood',  rarity: 'common',   w: 34 },
+  { base: 'stone', rarity: 'common',   w: 26 },
+  { base: 'stone', rarity: 'uncommon', w: 14 },
+  { base: 'iron',  rarity: 'common',   w: 14 },
+  { base: 'iron',  rarity: 'uncommon', w: 9 },
+  { base: 'gold',  rarity: 'uncommon', w: 3 },
+];
+
+/* A loop summit chest. Better bases, better rarities, and the two blades named
+   after the proteins that actually hold a loop shut.
+
+   INVARIANT: the weakest thing in here must beat the strongest thing lying in the
+   overworld, or clearing a loop is not worth doing. That is not obvious by eye —
+   DPS is damage x speed, so a fast Uncommon Gold from the ground (15.2) quietly
+   outguns a slow Uncommon Iron (13.9). The floor here is Rare Iron at 19.7, and
+   `poolFloor`/`poolCeiling` below assert it at boot rather than trusting the table. */
+const LOOP_POOL = [
+  { base: 'iron',    rarity: 'rare',      w: 22 },
+  { base: 'gold',    rarity: 'rare',      w: 16 },
+  { base: 'diamond', rarity: 'rare',      w: 16 },
+  { base: 'diamond', rarity: 'epic',      w: 12 },
+  { base: 'cohesin', rarity: 'epic',      w: 8 },
+  { base: 'cohesin', rarity: 'legendary', w: 4 },
+  { base: 'ctcf',    rarity: 'legendary', w: 3 },
+];
+
+const poolFloor = pool => Math.min(...pool.map(e => makeSword(e.base, e.rarity).dps));
+const poolCeiling = pool => Math.max(...pool.map(e => makeSword(e.base, e.rarity).dps));
+
+function makeSword(baseId, rarityKey) {
+  const b = SWORD_BASES[baseId], r = RARITY[rarityKey];
+  const dmg = Math.round(b.dmg * r.mult * 10) / 10;
+  return {
+    kind: 'sword',
+    baseId, rarity: rarityKey, name: b.name, spd: b.spd, tint: b.tint,
+    dmg, dps: Math.round(dmg * b.spd * 10) / 10,
+    label: r.name + ' ' + b.name,
+  };
+}
+
+/* Healing potions lie around the map like the swords do, so a fight can be
+   prepared for rather than just survived. Heals four hearts, consumed on use. */
+const POTION_HEAL = 8;
+function makePotion() {
+  return {
+    kind: 'potion', rarity: 'uncommon', name: 'Healing Potion', label: 'Healing Potion',
+    heal: POTION_HEAL, tint: 0xff5b7a, dmg: 0, dps: 0, spd: 1,
+  };
+}
+function rollFromPool(pool, rnd = Math.random) {
+  let total = 0;
+  for (const e of pool) total += e.w;
+  let t = rnd() * total;
+  for (const e of pool) { t -= e.w; if (t <= 0) return makeSword(e.base, e.rarity); }
+  const last = pool[pool.length - 1];
+  return makeSword(last.base, last.rarity);
+}
+
+const Inv = {
+  slots: [null, null, null, null, null, null],
+  sel: 0,
+  add(item) {
+    const k = this.slots.indexOf(null);
+    if (k < 0) return false;
+    this.slots[k] = item;
+    if (this.slots[this.sel] == null) this.sel = k;
+    drawInventory();
+    return true;
+  },
+  get held() { return this.slots[this.sel]; },
+  clear() { this.slots = [null, null, null, null, null, null]; this.sel = 0; },
+};
+
+function drawInventory() {
+  const bar = $('hotbar');
+  bar.innerHTML = Inv.slots.map((it, k) => {
+    let inner = '';
+    if (it && it.kind === 'potion') {
+      inner = `<div class="flask"><i></i></div>`;
+    } else if (it) {
+      inner = `<div class="blade" style="background:linear-gradient(180deg,#fff,${'#' + it.tint.toString(16).padStart(6, '0')});
+           box-shadow:0 0 6px ${RARITY[it.rarity].css}"></div>`;
+    }
+    return `<div class="slot-cell${k === Inv.sel ? ' sel' : ''}"><span class="num">${k + 1}</span>${inner}</div>`;
+  }).join('');
+  const h = Inv.held;
+  if (!h) { $('held').innerHTML = '<span class="dps">empty hand · 1 dmg</span>'; return; }
+  $('held').innerHTML = h.kind === 'potion'
+    ? `<span style="color:${RARITY[h.rarity].css}">${h.label}</span>
+       <span class="dps">· heals ${h.heal / 2} hearts · right-click to drink</span>`
+    : `<span style="color:${RARITY[h.rarity].css}">${h.label}</span>
+       <span class="dps">· ${h.dmg} dmg · ${h.dps} DPS</span>`;
+}
+
+function drinkPotion() {
+  const h = Inv.held;
+  if (!h || h.kind !== 'potion') return;
+  if (Player.hp >= Player.maxHp) { toast('Already at full health'); return; }
+  Player.hp = Math.min(Player.maxHp, Player.hp + h.heal);
+  Inv.slots[Inv.sel] = null;
+  drawHearts(); drawInventory(); buildViewModel();
+  saveActiveWorld();
+  toast(`Drank a Healing Potion — ${Player.hp}/${Player.maxHp} health`);
+}
+
+function drawHearts() {
+  const full = Math.ceil(Player.hp / 2), max = Math.ceil(Player.maxHp / 2);
+  let html = '';
+  for (let k = 0; k < max; k++) {
+    const on = k < full;
+    html += `<span class="heart"><svg viewBox="0 0 14 14"><path d="M7 12.5C7 12.5 1 8.6 1 4.9 1 2.9 2.5 1.5 4.2 1.5 5.4 1.5 6.4 2.2 7 3.1 7.6 2.2 8.6 1.5 9.8 1.5 11.5 1.5 13 2.9 13 4.9 13 8.6 7 12.5 7 12.5Z"
+      fill="${on ? '#e0342c' : 'rgba(0,0,0,0.45)'}" stroke="#1a0505" stroke-width="1.1"/></svg></span>`;
+  }
+  $('hearts').innerHTML = html;
+}
+
+/* =============================================================================
+   5c · WEAPON VIEWMODEL
+   A blocky sword in the corner of the screen. It is the only feedback that a
+   swing happened, so the swing arc matters more than the model.
+   ========================================================================== */
+const ViewModel = { group: null, swing: 0, swingLen: 0.32 };
+
+function buildViewModel() {
+  if (ViewModel.group) camera.remove(ViewModel.group);
+  const g = new THREE.Group();
+  const h = Inv.held;
+  if (h && h.kind === 'potion') {
+    const glass = new THREE.Mesh(new THREE.CylinderGeometry(0.075, 0.088, 0.16, 10),
+      new THREE.MeshBasicMaterial({ color: 0xdfe6f2, transparent: true, opacity: 0.35 }));
+    const liquid = new THREE.Mesh(new THREE.CylinderGeometry(0.064, 0.076, 0.11, 10),
+      new THREE.MeshBasicMaterial({ map: TEX.potion }));
+    liquid.position.y = -0.02;
+    const neck = new THREE.Mesh(new THREE.CylinderGeometry(0.028, 0.028, 0.07, 8),
+      new THREE.MeshBasicMaterial({ color: 0xdfe6f2, transparent: true, opacity: 0.4 }));
+    neck.position.y = 0.11;
+    g.add(glass, liquid, neck);
+  } else {
+    // the blade texture is greyscale, so the material colour tints it to the metal
+    const bladeMat = new THREE.MeshBasicMaterial({ map: TEX.blade, color: h ? h.tint : 0xd8c9a8 });
+    const hiltMat = new THREE.MeshBasicMaterial({ map: TEX.hilt });
+    const blade = new THREE.Mesh(new THREE.BoxGeometry(0.055, 0.44, 0.055), bladeMat);
+    blade.position.set(0, 0.2, 0);
+    const guard = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.05, 0.06), hiltMat);
+    const grip = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.16, 0.06), hiltMat);
+    grip.position.set(0, -0.1, 0);
+    g.add(blade, guard, grip);
+    if (!h) { blade.visible = false; guard.visible = false; grip.visible = false; }
+  }
+  g.position.set(0.34, -0.3, -0.62);
+  g.rotation.set(0.1, -0.35, 0.42);
+  ViewModel.group = g;
+  camera.add(g);
+}
+
+function updateViewModel(dt) {
+  const g = ViewModel.group;
+  if (!g) return;
+  if (ViewModel.swing > 0) {
+    ViewModel.swing = Math.max(0, ViewModel.swing - dt);
+    const t = 1 - ViewModel.swing / ViewModel.swingLen;       // 0..1
+    const arc = Math.sin(t * Math.PI);
+    g.rotation.set(0.1 - arc * 1.5, -0.35 + arc * 0.5, 0.42 - arc * 0.9);
+    g.position.set(0.34 - arc * 0.16, -0.3 + arc * 0.1, -0.62 - arc * 0.1);
+  } else {
+    // idle bob tied to how fast the player is actually moving
+    const spd = Math.hypot(Player.hvx, Player.hvz);
+    const b = Math.sin(performance.now() * 0.007) * 0.012 * Math.min(1, spd / 4);
+    g.rotation.set(0.1 + b, -0.35, 0.42);
+    g.position.set(0.34, -0.3 + b * 1.4, -0.62);
+  }
+}
+
+/* =============================================================================
+   5d · GROUND ITEMS
+   Swords lying in the landscape. Explorer mode has no teleport, so these are the
+   reward for actually covering ground.
+   ========================================================================== */
+const GroundItems = { list: [], group: null };
+
+function itemPickupMesh(item) {
+  const g = new THREE.Group();
+  if (item.kind === 'potion') {
+    const glass = new THREE.Mesh(new THREE.CylinderGeometry(0.19, 0.22, 0.4, 10),
+      new THREE.MeshBasicMaterial({ color: 0xdfe6f2, transparent: true, opacity: 0.35 }));
+    glass.position.y = 0.22;
+    const liquid = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.19, 0.28, 10),
+      new THREE.MeshBasicMaterial({ map: TEX.potion }));
+    liquid.position.y = 0.17;
+    const neck = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.07, 0.16, 8),
+      new THREE.MeshBasicMaterial({ color: 0xdfe6f2, transparent: true, opacity: 0.4 }));
+    neck.position.y = 0.5;
+    const cork = new THREE.Mesh(new THREE.CylinderGeometry(0.075, 0.065, 0.08, 8),
+      new THREE.MeshBasicMaterial({ map: TEX.hilt }));
+    cork.position.y = 0.61;
+    g.add(glass, liquid, neck, cork);
+  } else {
+    const blade = new THREE.Mesh(new THREE.BoxGeometry(0.14, 1.0, 0.14),
+      new THREE.MeshBasicMaterial({ map: TEX.blade, color: item.tint }));
+    blade.position.y = 0.5;
+    const guard = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.13, 0.16),
+      new THREE.MeshBasicMaterial({ map: TEX.hilt }));
+    g.add(blade, guard);
+  }
+  const glow = new THREE.Mesh(new THREE.BoxGeometry(0.5, 2.6, 0.5),
+    new THREE.MeshBasicMaterial({ color: item.kind === 'potion' ? 0xff5b7a : RARITY[item.rarity].hex,
+      transparent: true, opacity: 0.13, depthWrite: false, blending: THREE.AdditiveBlending }));
+  glow.position.y = 1.0;
+  g.add(glow);
+  return g;
+}
+
+function clearGroundItems() {
+  if (GroundItems.group) {
+    GroundItems.group.traverse(o => o.geometry && o.geometry.dispose());
+    World.scene.remove(GroundItems.group);
+  }
+  GroundItems.group = new THREE.Group();
+  GroundItems.list = [];
+  World.scene.add(GroundItems.group);
+}
+
+/* Seeded off the region so the same stretch of DNA always hides its swords in the
+   same places — exploring it twice should not reshuffle the world. */
+function spawnOverworldItems(swords = 26, potions = 14) {
+  clearGroundItems();
+  const m = World.matrix;
+  const rnd = mulberry32((m.start / m.binsize | 0) ^ (m.N * 2654435761));
+  const S = World.blocks;
+  const place = item => {
+    for (let t = 0; t < 80; t++) {
+      const x = 4 + rnd() * (S - 8), z = 4 + rnd() * (S - 8);
+      if (World.bvoid[Math.floor(x) * S + Math.floor(z)]) continue;   // not in a chasm
+      const y = groundTop(x, z);
+      const mesh = itemPickupMesh(item);
+      mesh.position.set(x, y + 0.1, z);
+      GroundItems.group.add(mesh);
+      GroundItems.list.push({ item, mesh, x, z, y, taken: false });
+      return;
+    }
+  };
+  for (let k = 0; k < swords; k++) place(rollFromPool(OVERWORLD_POOL, rnd));
+  for (let k = 0; k < potions; k++) place(makePotion());
+}
+
+/* Drop the held item back into the world. It lands just in front of you with a
+   short cooldown, or you would walk straight back over it and pick it up again. */
+function dropHeld() {
+  if (Realm.current !== 'overworld') { toast('Nothing to drop things onto in here'); return; }
+  const it = Inv.held;
+  if (!it) { toast('Nothing in hand to drop'); return; }
+  const fx = -Math.sin(Player.yaw), fz = -Math.cos(Player.yaw);
+  let x = clamp(Player.pos.x + fx * 1.6, 1, World.blocks - 2);
+  let z = clamp(Player.pos.z + fz * 1.6, 1, World.blocks - 2);
+  const y = groundTop(x, z);
+  const mesh = itemPickupMesh(it);
+  mesh.position.set(x, y + 0.1, z);
+  GroundItems.group.add(mesh);
+  GroundItems.list.push({ item: it, mesh, x, z, y, taken: false, dropped: true, cooldown: 1.4 });
+  Inv.slots[Inv.sel] = null;
+  drawInventory(); buildViewModel(); saveActiveWorld();
+  toast(`Dropped ${it.kind === 'potion' ? 'a Healing Potion' : it.label}`);
+}
+
+function updateGroundItems(dt) {
+  if (Realm.current !== 'overworld') return;
+  const px = Player.pos.x, pz = Player.pos.z, py = Player.pos.y;
+  for (const gi of GroundItems.list) {
+    if (gi.taken) continue;
+    gi.mesh.rotation.y += dt * 1.3;
+    if (gi.cooldown > 0) { gi.cooldown -= dt; continue; }
+    const d = Math.hypot(gi.x - px, gi.z - pz);
+    if (d < 1.9 && Math.abs(gi.y - py) < 4) {
+      if (Inv.add(gi.item)) {
+        gi.taken = true;
+        gi.mesh.visible = false;
+        toast(gi.item.kind === 'potion'
+          ? `Picked up a Healing Potion — heals ${gi.item.heal / 2} hearts`
+          : `Picked up ${gi.item.label} — ${gi.item.dps} DPS`);
+        buildViewModel();
+        saveActiveWorld();
+      } else if (!gi._warned) {
+        gi._warned = true;
+        toast('Inventory full');
+      }
+    }
+  }
+}
+
+/* =============================================================================
+   5e · MOBS
+   Ghosts notice you close up, drift over and hit you. Even though they float, they
+   still follow the heightmap and refuse to cross a ledge — otherwise they would sail
+   off the causeway and the fight would empty itself.
+   ========================================================================== */
+const MOB_DEF = {
+  ghost: { hp: 20, speed: 2.15, dmg: 4, reach: 2.1, cool: 1.1, name: 'Ghost' },
+};
+
+/* Aggro has hysteresis: a ghost notices you inside NOTICE and keeps coming until
+   you are past FORGET. Without the gap they flicker on and off at the boundary,
+   and without the limit the whole arena drifts at you from the far side of the loop. */
+const MOB_NOTICE = 14, MOB_FORGET = 24;
+const MOB_MAX_DROP = 1.1;      // a ghost will not cross a drop taller than this
+const MOB_MAX_RISE = 1.1;
+const MOB_LEASH = 26;          // how far it will drift from where it was posted
+
+const Mobs = { list: [] };
+
+/* ---------------------------------------------------------------------------
+   The ghost.
+   No legs and no ground contact: it floats, so the whole body is one flowing
+   shroud that widens and dissolves towards a ragged hem, with trailing wisps
+   underneath instead of feet. The head is a sphere for a soft silhouette, and the
+   face is a separate flat plate held just in front of it — a face texture wrapped
+   round a sphere smears, but a plate keeps the glowing eyes square-on and readable.
+   Everything is translucent, with an additive core so it reads as lit from within
+   rather than merely see-through.
+   ------------------------------------------------------------------------ */
+const matOf = tex => new THREE.MeshBasicMaterial({ map: tex });
+const GHOST_FLOAT = 0.95;        // how high above the ground it hovers
+
+function ghostMesh() {
+  const g = new THREE.Group();
+  const body = new THREE.Group();
+
+  const shroudMat = new THREE.MeshBasicMaterial({
+    map: TEX.ghost, transparent: true, opacity: 0.66, side: THREE.DoubleSide, depthWrite: false });
+
+  // the shroud: narrow at the shoulders, flaring out to a torn hem
+  const shroud = new THREE.Mesh(new THREE.CylinderGeometry(0.26, 0.46, 1.0, 14, 1, true), shroudMat);
+  shroud.position.y = 0.52;
+  body.add(shroud);
+  const shoulderCap = new THREE.Mesh(new THREE.SphereGeometry(0.27, 14, 10, 0, Math.PI * 2, 0, Math.PI / 2), shroudMat);
+  shoulderCap.position.y = 1.02;
+  body.add(shoulderCap);
+
+  // head, and the face plate that actually carries the glow
+  const head = new THREE.Mesh(new THREE.SphereGeometry(0.245, 16, 12), shroudMat);
+  head.position.y = 1.3;
+  body.add(head);
+  const faceMat = new THREE.MeshBasicMaterial({
+    map: TEX.ghostFace, transparent: true, depthWrite: false, opacity: 0.95 });
+  const face = new THREE.Mesh(new THREE.PlaneGeometry(0.42, 0.42), faceMat);
+  face.position.set(0, 1.31, 0.235);      // forward is +Z, same as the yaw convention
+  // both head and face skip depth writes, so force the face to draw last rather
+  // than leave it to distance sorting, which can bury it inside the head
+  face.renderOrder = 2;
+  body.add(face);
+
+  // lit from within
+  const coreMat = new THREE.MeshBasicMaterial({
+    color: 0x9fe8ff, transparent: true, opacity: 0.22,
+    depthWrite: false, blending: THREE.AdditiveBlending });
+  const core = new THREE.Mesh(new THREE.SphereGeometry(0.3, 12, 10), coreMat);
+  core.position.y = 0.95;
+  body.add(core);
+
+  // trailing wisps where legs would be
+  const wisps = [];
+  for (const off of [-0.17, 0, 0.17]) {
+    const w = new THREE.Group();
+    const cone = new THREE.Mesh(new THREE.ConeGeometry(0.13, 0.62, 9, 1, true), shroudMat);
+    cone.position.y = -0.31;
+    cone.rotation.x = Math.PI;             // taper downwards
+    w.add(cone);
+    w.position.set(off, 0.06, off * 0.35);
+    body.add(w);
+    wisps.push(w);
+  }
+
+  // arms: tapered sleeves reaching forward
+  const arms = [];
+  for (const side of [-1, 1]) {
+    const a = new THREE.Group();
+    const sleeve = new THREE.Mesh(new THREE.ConeGeometry(0.105, 0.52, 9, 1, true), shroudMat);
+    sleeve.position.y = -0.26;
+    sleeve.rotation.x = Math.PI;
+    a.add(sleeve);
+    a.position.set(side * 0.25, 0.92, 0.04);
+    a.rotation.x = -1.15;
+    a.rotation.z = side * 0.16;
+    arms.push({ pivot: a, side });
+    body.add(a);
+  }
+
+  body.position.y = GHOST_FLOAT;
+  g.add(body);
+  g.userData = { body, head, face, wisps, arms, core, baseY: GHOST_FLOAT };
+  return g;
+}
+
+function mobMesh(kind) { return ghostMesh(); }
+
+function animateMob(mob, dt, moving) {
+  const u = mob.mesh.userData;
+  if (!u || !u.body) return;
+  mob.walk += dt * (moving ? mob.def.speed * 1.7 : 0.8);
+  const s = Math.sin(mob.walk), s2 = Math.sin(mob.walk * 0.63);
+
+  // a ghost does not step, it drifts — so everything is bob, sway and lag
+  u.body.position.y = u.baseY + s * (moving ? 0.13 : 0.07);
+  u.body.rotation.z = s2 * (moving ? 0.09 : 0.05);
+  u.body.rotation.x = moving ? 0.1 + s2 * 0.04 : s2 * 0.03;
+  u.wisps.forEach((w, k) => {
+    w.rotation.x = Math.sin(mob.walk + k * 1.9) * (moving ? 0.42 : 0.2);
+    w.rotation.z = Math.cos(mob.walk * 0.8 + k) * 0.16;
+  });
+  for (const arm of u.arms) {
+    arm.pivot.rotation.x = -1.15 + Math.sin(mob.walk + (arm.side > 0 ? 0 : 1.1)) * (moving ? 0.16 : 0.08);
+  }
+  u.core.scale.setScalar(1 + s * 0.07);
+  u.face.rotation.z = s2 * 0.05;
+}
+
+function spawnMob(kind, x, z, scene, hpMul = 1) {
+  const d = MOB_DEF[kind];
+  const mesh = mobMesh(kind);
+  mesh.position.set(x, groundTop(x, z), z);
+  scene.add(mesh);
+  const mob = { kind, def: d, mesh, hp: d.hp * hpMul, maxHp: d.hp * hpMul,
+                cd: Math.random() * d.cool, dead: false, walk: Math.random() * 6.28,
+                aggro: false, home: { x, z } };
+  Mobs.list.push(mob);
+  return mob;
+}
+
+function clearMobs() {
+  for (const m of Mobs.list) {
+    m.mesh.parent?.remove(m.mesh);
+    m.mesh.traverse(o => o.geometry && o.geometry.dispose());
+  }
+  Mobs.list = [];
+}
+
+/* A ghost will not drift off the causeway. The original check only stopped it
+   climbing, so any drop was allowed and the arena slowly emptied itself over the
+   edge — which is what was wrecking the fight. */
+function mobCanStand(mob, nx, nz) {
+  if (!insideWorld(nx, nz)) return false;
+  const y = mob.mesh.position.y;
+  const top = groundTop(nx, nz);
+  if (top - y > MOB_MAX_RISE) return false;      // too tall to climb
+  if (y - top > MOB_MAX_DROP) return false;      // would be a fall
+  return true;
+}
+
+function updateMobs(dt) {
+  const px = Player.pos.x, pz = Player.pos.z;
+  for (const mob of Mobs.list) {
+    if (mob.dead) continue;
+    const mx = mob.mesh.position.x, mz = mob.mesh.position.z;
+    const dx = px - mx, dz = pz - mz;
+    const dist = Math.hypot(dx, dz) || 1e-4;
+
+    // notice up close, forget at a longer range — the far side of the loop stays asleep
+    if (!mob.aggro && dist < MOB_NOTICE) mob.aggro = true;
+    else if (mob.aggro && dist > MOB_FORGET) mob.aggro = false;
+
+    let tx = 0, tz = 0, moving = false;
+    if (mob.aggro) {
+      mob.mesh.rotation.y = Math.atan2(dx, dz);
+      if (dist > mob.def.reach * 0.8) { tx = dx / dist; tz = dz / dist; moving = true; }
+    } else {
+      // drift back towards where it was posted, so a route stays guarded
+      const hx = mob.home.x - mx, hz = mob.home.z - mz, hd = Math.hypot(hx, hz);
+      if (hd > 2.5) {
+        tx = hx / hd; tz = hz / hd; moving = true;
+        mob.mesh.rotation.y = Math.atan2(hx, hz);
+      }
+    }
+
+    if (moving) {
+      const step = mob.def.speed * dt;
+      let nx = mx + tx * step, nz = mz + tz * step;
+      if (Math.hypot(nx - mob.home.x, nz - mob.home.z) > MOB_LEASH) { nx = mx; nz = mz; }
+      // both axes, then each alone, so it slides along an edge instead of stopping dead
+      if (mobCanStand(mob, nx, nz)) { mob.mesh.position.x = nx; mob.mesh.position.z = nz; }
+      else if (mobCanStand(mob, nx, mz)) { mob.mesh.position.x = nx; }
+      else if (mobCanStand(mob, mx, nz)) { mob.mesh.position.z = nz; }
+      else moving = false;
+      mob.mesh.position.y = groundTop(mob.mesh.position.x, mob.mesh.position.z);
+    }
+
+    mob.cd -= dt;
+    if (mob.cd <= 0 && mob.aggro && dist < mob.def.reach) {
+      hurtPlayer(mob.def.dmg, mob.def.name);
+      mob.cd = mob.def.cool;
+    }
+    animateMob(mob, dt, moving);
+  }
+}
+
+/* =============================================================================
+   5f · COMBAT
+   ========================================================================== */
+let attackCd = 0;
+
+function swing() {
+  if (attackCd > 0 || Player.mapView) return;
+  // holding a potion is a bare fist, not a 0-damage weapon
+  const held = Inv.held && Inv.held.kind === 'sword' ? Inv.held : null;
+  const spd = held ? held.spd : 1.4;
+  const dmg = held ? held.dmg : 1;
+  attackCd = 1 / spd;
+  ViewModel.swing = ViewModel.swingLen;
+
+  // reach a bit past arm's length, and only in front
+  const REACH = 3.4;
+  const fx = -Math.sin(Player.yaw), fz = -Math.cos(Player.yaw);
+  let best = null, bestDot = 0.55;
+  for (const mob of Mobs.list) {
+    if (mob.dead) continue;
+    const dx = mob.mesh.position.x - Player.pos.x, dz = mob.mesh.position.z - Player.pos.z;
+    const d = Math.hypot(dx, dz);
+    if (d > REACH || Math.abs(mob.mesh.position.y - Player.pos.y) > 3) continue;
+    const dot = (dx / (d || 1)) * fx + (dz / (d || 1)) * fz;
+    if (dot > bestDot) { bestDot = dot; best = mob; }
+  }
+  if (!best) return;
+  best.hp -= dmg;
+  best.mesh.position.x += (best.mesh.position.x - Player.pos.x) * 0.06;
+  best.mesh.position.z += (best.mesh.position.z - Player.pos.z) * 0.06;
+  flashMob(best);
+  if (best.hp <= 0) killMob(best);
+}
+
+/* The head carries an array of six materials for its face, so tinting has to walk
+   every material on every part rather than assuming one each. */
+function eachMaterial(obj, fn) {
+  obj.traverse(o => {
+    if (!o.material) return;
+    if (Array.isArray(o.material)) o.material.forEach(fn);
+    else fn(o.material);
+  });
+}
+function flashMob(mob) {
+  eachMaterial(mob.mesh, m => {
+    if (m.userData._c === undefined) m.userData._c = m.color.getHex();
+    m.color.setHex(0xff6b6b);
+  });
+  setTimeout(() => eachMaterial(mob.mesh, m => {
+    if (m.userData._c !== undefined) m.color.setHex(m.userData._c);
+  }), 110);
+}
+
+function killMob(mob) {
+  mob.dead = true;
+  mob.mesh.parent?.remove(mob.mesh);
+  Arena.kills++;
+  onArenaProgress();
+}
+
+function hurtPlayer(dmg, from) {
+  if (Player.invuln > 0 || Player.dead) return;
+  Player.hp = Math.max(0, Player.hp - dmg);
+  Player.invuln = 0.45;
+  drawHearts();
+  const h = $('hurt'); h.classList.add('on');
+  setTimeout(() => h.classList.remove('on'), 130);
+  if (Player.hp <= 0) playerDied(from);
+}
+
+/* =============================================================================
+   5g · THE LOOP ASCENT — the mini-game realm
+   Entering a loop drops the player into a place built out of that loop's own
+   numbers. The two anchors stand as towers at the junction, which is exactly
+   where the two stretches of DNA are held together; three routes climb from
+   there to the summit, and the chest at the top only opens once the route you
+   chose has been cleared.
+   ========================================================================== */
+const Realm = { current: 'overworld' };
+
+const ARENA_S = 224;                 // blocks square
+const ARENA_BASE = 3;                // the flat floor
+const ARENA_TOP = 34;                // summit height
+const ARENA_JUNCTION_H = 6;
+const CHEST_STEP = 1;                // pedestal height: exactly one jumpable block
+const RJ = 84;                       // junction/summit distance from centre
+
+const Arena = {
+  scene: null, bh: null, bvoid: null, blocks: ARENA_S,
+  chunks: [], loop: null, path: null, kills: 0, required: 0,
+  chestPos: null, chestMesh: null, opened: false, ret: null,
+};
+
+/* Two ways up, one clearly nastier than the other. Left is short and steep with
+   Difficulty has to point the same way on every axis or the labels lie. An earlier
+   version gave the "harder" path FEWER enemies and leaned on a health multiplier to
+   make up the difference — it did not, and hard played easier than easy. Now the
+   hard route has both more ghosts and tougher ones: roughly five times the total
+   effective health, so there is no ambiguity about which is which. */
+const ARENA_PATHS = [
+  { key: 'left', side: 'Left', difficulty: 'Harder', bulge: -52,
+    name: 'Left — the crowded climb',
+    desc: 'The short steep way up, packed with ghosts, and the ones here hit harder and take more killing. Little room to back off.',
+    ghosts: 16, hpMul: 1.5, rewards: 2 },
+  { key: 'right', side: 'Right', difficulty: 'Easier', bulge: 96,
+    name: 'Right — the long quiet way',
+    desc: 'The long sweep round the far side. Only a handful of ghosts, and weak ones, spread out with space to fight them one at a time.',
+    ghosts: 6, hpMul: 0.8, rewards: 1 },
+];
+
+function arenaPathPoints(bulge, steps = 240) {
+  const C = ARENA_S / 2, pts = [];
+  for (let k = 0; k <= steps; k++) {
+    const t = k / steps;
+    const ang = Math.PI * t;                       // junction (south) -> summit (north)
+    pts.push({ x: C + Math.sin(ang) * bulge, z: C + Math.cos(ang) * RJ, t });
+  }
+  return pts;
+}
+
+/* taper = how many blocks the rim fades over. 0 gives a hard-edged cylinder, which
+   is what the anchor spires want: a tapered rim on a 26-block tower leaves a skirt
+   of awkward 2-block steps around its base. */
+function stampDisc(bh, S, cx, cz, r, h, taper = 2) {
+  const x0 = Math.max(0, Math.floor(cx - r)), x1 = Math.min(S - 1, Math.ceil(cx + r));
+  const z0 = Math.max(0, Math.floor(cz - r)), z1 = Math.min(S - 1, Math.ceil(cz + r));
+  for (let x = x0; x <= x1; x++) {
+    for (let z = z0; z <= z1; z++) {
+      const d = Math.hypot(x + 0.5 - cx, z + 0.5 - cz);
+      if (d > r) continue;
+      const edge = taper > 0 ? Math.min(1, (r - d) / taper) : 1;
+      const v = Math.round(lerp(ARENA_BASE, h, edge));
+      const o = x * S + z;
+      if (v > bh[o]) bh[o] = v;
+    }
+  }
+}
+
+/* ---------------------------------------------------------------------------
+   Step relaxation.
+   Stamping discs leaves multi-block steps: a path's shoulders taper over only two
+   blocks, so a causeway at height 20 falls 20 -> 16 -> 12 at its edge, and where the
+   two routes run close near the ends their heights disagree. On foot that is a wall,
+   and Explorer has no flight to get over it.
+
+   This walks the map raising the LOWER cell of any too-tall pair — adding a block
+   beside the step rather than shaving the high side — until every neighbouring pair
+   of raised cells is within one block. Cells sitting at the void floor are skipped
+   on purpose: the drop off the side of the causeway has to stay a cliff, or the
+   whole arena would fill in and the loop would stop reading as a raised ring.
+   ------------------------------------------------------------------------ */
+function relaxArenaSteps(bh, S, maxStep = 1, sheer = null) {
+  let passes = 0, changed = true, raised = 0;
+  while (changed && passes < 40) {
+    changed = false; passes++;
+    for (let x = 1; x < S - 1; x++) {
+      for (let z = 1; z < S - 1; z++) {
+        const o = x * S + z, h = bh[o];
+        if (h <= ARENA_BASE) continue;                 // void floor, leave alone
+        // `sheer` marks structures meant to stay vertical — the anchor spires. Their
+        // height must not drag a ramp up around them.
+        if (sheer && sheer[o]) continue;
+        for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+          const no = (x + dx) * S + (z + dz), nh = bh[no];
+          if (nh <= ARENA_BASE) continue;              // causeway edge: keep the cliff
+          if (sheer && sheer[no]) continue;
+          if (h - nh > maxStep) { bh[no] = h - maxStep; changed = true; raised++; }
+        }
+      }
+    }
+  }
+  return { passes, raised };
+}
+
+function buildArenaTerrain() {
+  const S = ARENA_S, C = S / 2;
+  const bh = new Int16Array(S * S).fill(ARENA_BASE);
+
+  // all three routes are visible from the junction, so the choice is a real one
+  for (const p of ARENA_PATHS) {
+    const pts = arenaPathPoints(p.bulge);
+    for (const pt of pts) {
+      stampDisc(bh, S, pt.x, pt.z, 6.5, Math.round(lerp(ARENA_JUNCTION_H, ARENA_TOP, pt.t)));
+    }
+  }
+  // junction platform and summit platform
+  stampDisc(bh, S, C, C + RJ, 15, ARENA_JUNCTION_H);
+  stampDisc(bh, S, C, C - RJ, 17, ARENA_TOP);
+  /* The chest sits on a plinth exactly one block above the summit floor — high
+     enough to feel like a prize, low enough that a single jump always reaches it.
+     Anything taller would strand an Explorer, who has no flight to fall back on.
+     Radius 5.5 leaves a plinth about seven blocks across, so there is obvious room
+     to land and stand beside the chest rather than on top of it. */
+  stampDisc(bh, S, C, C - RJ, 5.5, ARENA_TOP + CHEST_STEP);
+
+  /* Turn every multi-block step into a staircase. Done in two goes: first the
+     causeway on its own, then again once the anchor spires are up, with the spires
+     masked off so they stay vertical instead of growing a ramp around the junction.
+     The second pass is what clears the last few 2-block steps at their bases. */
+  const r1 = relaxArenaSteps(bh, S, 1);
+
+  // the two anchors: towers flanking the junction, close together — this is the
+  // contact itself, the two bits of DNA pinned against each other
+  const sheer = new Uint8Array(S * S);
+  const before = Int16Array.from(bh);
+  stampDisc(bh, S, C - 9, C + RJ + 4, 4.5, ARENA_JUNCTION_H + 26, 0);
+  stampDisc(bh, S, C + 9, C + RJ + 4, 4.5, ARENA_JUNCTION_H + 26, 0);
+  for (let k = 0; k < bh.length; k++) if (bh[k] !== before[k]) sheer[k] = 1;
+  const r2 = relaxArenaSteps(bh, S, 1, sheer);
+  Arena.relax = { passes: r1.passes + r2.passes, raised: r1.raised + r2.raised };
+
+  Arena.bh = bh;
+  Arena.bvoid = new Uint8Array(S * S);
+  Arena.blocks = S;
+}
+
+function arenaColorAt(x, z, h) {
+  const C = ARENA_S / 2;
+  const t = clamp((h - ARENA_BASE) / (ARENA_TOP - ARENA_BASE), 0, 1);
+  if (h <= ARENA_BASE) return [0.055, 0.065, 0.10];              // the void floor
+  // the causeway glows towards cyan as it climbs, matching the loop beacons
+  const r = lerp(0.16, 0.55, t), g = lerp(0.38, 0.90, t), b = lerp(0.46, 0.98, t);
+  const d = 0.93 + ((((x * 73856093) ^ (z * 19349663)) & 255) / 255) * 0.14;
+  return [clamp(r * d, 0, 1), clamp(g * d, 0, 1), clamp(b * d, 0, 1)];
+}
+
+function buildArenaMesh() {
+  for (const m of Arena.chunks) { m.geometry.dispose(); Arena.scene.remove(m); }
+  Arena.chunks = [];
+  const S = ARENA_S, bh = Arena.bh;
+  const hAt = (x, z) => (x < 0 || z < 0 || x >= S || z >= S) ? 0 : bh[x * S + z];
+  const nc = Math.ceil(S / CHUNK_BLOCKS);
+  for (let cx = 0; cx < nc; cx++) for (let cz = 0; cz < nc; cz++) {
+    const pos = [], col = [], uv = [], idx = [];
+    const quad = (x0,y0,z0,x1,y1,z1,x2,y2,z2,x3,y3,z3,r,g,b,uw,uh) => {
+      const base = pos.length / 3;
+      pos.push(x0,y0,z0,x1,y1,z1,x2,y2,z2,x3,y3,z3);
+      col.push(r,g,b,r,g,b,r,g,b,r,g,b);
+      uv.push(0,0,uw,0,uw,uh,0,uh);
+      idx.push(base,base+1,base+2,base,base+2,base+3);
+    };
+    const x0 = cx * CHUNK_BLOCKS, z0 = cz * CHUNK_BLOCKS;
+    const x1 = Math.min(x0 + CHUNK_BLOCKS, S), z1 = Math.min(z0 + CHUNK_BLOCKS, S);
+    for (let x = x0; x < x1; x++) for (let z = z0; z < z1; z++) {
+      const h = bh[x * S + z], c = arenaColorAt(x, z, h);
+      const st = FACE_SHADE.top;
+      quad(x,h,z, x,h,z+1, x+1,h,z+1, x+1,h,z, c[0]*st, c[1]*st, c[2]*st, 1, 1);
+      const px = hAt(x+1,z), mx = hAt(x-1,z), pz = hAt(x,z+1), mz = hAt(x,z-1);
+      const sx = FACE_SHADE.x, sz = FACE_SHADE.z;
+      if (h > px) quad(x+1,h,z, x+1,h,z+1, x+1,px,z+1, x+1,px,z, c[0]*sx,c[1]*sx,c[2]*sx, 1, h-px);
+      if (h > mx) quad(x,h,z+1, x,h,z, x,mx,z, x,mx,z+1, c[0]*sx,c[1]*sx,c[2]*sx, 1, h-mx);
+      if (h > pz) quad(x+1,h,z+1, x,h,z+1, x,pz,z+1, x+1,pz,z+1, c[0]*sz,c[1]*sz,c[2]*sz, 1, h-pz);
+      if (h > mz) quad(x,h,z, x+1,h,z, x+1,mz,z, x,mz,z, c[0]*sz,c[1]*sz,c[2]*sz, 1, h-mz);
+    }
+    if (!idx.length) continue;
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+    g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+    g.setIndex(idx); g.computeBoundingSphere();
+    const mesh = new THREE.Mesh(g, TERRAIN_MAT);
+    Arena.scene.add(mesh); Arena.chunks.push(mesh);
+  }
+}
+
+function buildChest() {
+  if (Arena.chestMesh) { Arena.scene.remove(Arena.chestMesh); }
+  const C = ARENA_S / 2;
+  /* Set back from the plinth's near edge, so the side you arrive from stays clear
+     to land on. Standing inside the chest was what made the step read as two. */
+  const x = C, z = C - RJ - 1.4;
+  const y = Arena.bh[Math.floor(x) * ARENA_S + Math.floor(z)];
+  const g = new THREE.Group();
+  const mt = t => new THREE.MeshBasicMaterial({ map: t });
+  // +X, -X, +Y, -Y, +Z, -Z — the player always arrives from +Z, so the lock faces there
+  const chestMats = () => [mt(TEX.chestSide), mt(TEX.chestSide), mt(TEX.chestTop),
+                           mt(TEX.chestTop), mt(TEX.chestFront), mt(TEX.chestSide)];
+  /* One block tall, like a Minecraft chest. The old one stood 1.45 blocks and was
+     1.6 wide, which on a one-block plinth looked like a second step to climb. */
+  const body = new THREE.Mesh(new THREE.BoxGeometry(0.92, 0.72, 0.92), chestMats());
+  body.position.y = 0.36;
+  const lid = new THREE.Mesh(new THREE.BoxGeometry(0.98, 0.26, 0.98), chestMats());
+  lid.position.y = 0.85;
+  const beam = new THREE.Mesh(new THREE.BoxGeometry(0.9, 70, 0.9),
+    new THREE.MeshBasicMaterial({ color: 0xf9c545, transparent: true, opacity: 0.12,
+      depthWrite: false, blending: THREE.AdditiveBlending }));
+  beam.position.y = 35;
+  g.add(body, lid, beam);
+  g.position.set(x, y, z);
+  Arena.scene.add(g);
+  Arena.chestMesh = g;
+  Arena.chestPos = { x, y, z };
+}
+
+function enterArena(loop) {
+  if (loop.state === 'won') { toast('That loop is already completed'); return; }
+  closeOverlays();
+  Arena.loop = loop;
+  Arena.kills = 0; Arena.required = 0; Arena.opened = false; Arena.path = null;
+  Arena.rewardsTotal = 1; Arena.rewardsLeft = 0;
+  Arena.ret = { x: Player.pos.x, y: Player.pos.y, z: Player.pos.z, yaw: Player.yaw, fly: Player.fly };
+
+  if (!Arena.scene) {
+    Arena.scene = new THREE.Scene();
+    Arena.scene.background = new THREE.Color(0x05080f);
+    Arena.scene.fog = new THREE.Fog(0x05080f, 60, 300);
+  }
+  clearMobs();
+  buildArenaTerrain();
+  buildArenaMesh();
+  buildChest();
+
+  Realm.current = 'arena';
+  Active = Arena;
+  Arena.scene.add(camera);          // the held sword is a child of the camera
+  Player.fly = false;                       // the ascent is on foot in both modes
+  Player.hp = Player.maxHp; Player.dead = false; Player.invuln = 0;
+  const C = ARENA_S / 2;
+  const sx = C, sz = C + RJ + 9;
+  Player.pos.set(sx, groundTop(sx, sz) + 1, sz);
+  Player.vel.set(0, 0, 0); Player.hvx = Player.hvz = 0;
+  Player.camY = Player.pos.y;
+  setLook(0, -0.05);                        // looking north, up the loop
+  Player.mapView = false;
+  drawHearts(); drawInventory();
+  showPathChoice();
+}
+
+function showPathChoice() {
+  const m = World.matrix, L = Arena.loop;
+  $('pc-sub').textContent =
+    `${m.coordOf(L.i)} ↔ ${m.coordOf(L.j)} · ${bp(L.span)} apart · ${L.enr.toFixed(1)}× enriched`;
+  $('pc-cards').innerHTML = ARENA_PATHS.map((p, k) => `
+    <button class="pc-card ${p.key}" data-path="${k}">
+      <div class="pc-head">
+        <div class="pc-name">${p.name}</div>
+        <div class="pc-diff ${p.difficulty.toLowerCase()}">${p.difficulty}</div>
+      </div>
+      <div class="pc-desc">${p.desc}</div>
+      <div class="pc-foe"><b>${p.ghosts}</b> ghosts
+        · ${p.hpMul > 1 ? `<b>${p.hpMul}×</b> health each` : `${p.hpMul}× health each`}
+        · <span class="pc-reward">${(p.rewards || 1) > 1
+            ? `<b>${p.rewards} chest rewards</b>` : '1 chest reward'}</span></div>
+    </button>`).join('');
+  for (const b of $('pc-cards').querySelectorAll('.pc-card')) {
+    b.onclick = () => choosePath(+b.dataset.path);
+  }
+  showOverlay('path-overlay');
+}
+
+function choosePath(idx) {
+  const p = ARENA_PATHS[idx];
+  Arena.path = p;
+  const pts = arenaPathPoints(p.bulge, 240);
+  const total = p.ghosts;
+  Arena.required = total;
+  Arena.kills = 0;
+  Arena.rewardsTotal = p.rewards || 1;
+  Arena.rewardsLeft = Arena.rewardsTotal;
+
+  /* Spread the guards along the chosen route, none of them right on top of the
+     player. Only this route is populated, and the chest checks this route's count,
+     so wandering up a different arc gains nothing. */
+  const rnd = mulberry32((Arena.loop.i * 7919) ^ (Arena.loop.j * 104729) ^ idx);
+  for (let k = 0; k < p.ghosts; k++) {
+    const t = 0.12 + 0.84 * ((k + 0.5) / p.ghosts);
+    const pt = pts[Math.round(t * (pts.length - 1))];
+    /* Keep the jitter inside the causeway. Spawning one on the shoulder used to
+       drop it straight off the side before the player ever saw it. */
+    const nx = pt.x + (rnd() - 0.5) * 4, nz = pt.z + (rnd() - 0.5) * 4;
+    spawnMob('ghost', clamp(nx, 2, ARENA_S - 3), clamp(nz, 2, ARENA_S - 3), Arena.scene, p.hpMul);
+  }
+
+  closeOverlays();
+  onArenaProgress();
+  toast(`${p.name} — clear ${total} guards to open the summit`, 3200);
+}
+
+function onArenaProgress() {
+  if (Realm.current !== 'arena') return;
+  const left = Math.max(0, Arena.required - Arena.kills);
+  const el = $('killcount');
+  el.style.display = 'block';
+  el.innerHTML = left > 0
+    ? `<b>${left}</b> guarding the loop<div class="sub">${Arena.path ? Arena.path.name : ''}</div>`
+    : `<b>Summit open</b><div class="sub">the chest is waiting at the top</div>`;
+}
+
+function playerDied(from) {
+  if (Player.dead) return;
+  Player.dead = true;
+  $('death-by').textContent = from ? `Killed by a ${from}.` : 'You died.';
+  showOverlay('death-overlay');
+}
+
+function leaveArena(msg, outcome) {
+  // green for cleared, red for driven out — recorded before the realm switches back
+  if (Arena.loop && outcome) setLoopState(Arena.loop, outcome);
+  clearMobs();
+  Realm.current = 'overworld';
+  Active = World;
+  World.scene.add(camera);
+  $('killcount').style.display = 'none';
+  $('loop-banner').style.display = 'none';
+  const r = Arena.ret;
+  if (r) {
+    Player.pos.set(r.x, r.y, r.z);
+    setLook(r.yaw, Player.pitch);
+    Player.fly = Game.testing ? r.fly : false;
+  }
+  Player.vel.set(0, 0, 0); Player.hvx = Player.hvz = 0;
+  Player.camY = Player.pos.y;
+  Player.hp = Player.maxHp; Player.dead = false; Player.invuln = 1.0;
+  currentLoop = null;
+  drawHearts();
+  closeOverlays();
+  if (msg) toast(msg, 3200);
+}
+
+/* ---------------------------------------------------------------------------
+   The chest: a weighted roll, revealed as a reel that slows to a stop. The result
+   is decided before the animation starts — the spin is presentation, and pretending
+   otherwise would just be a slower random number.
+   ------------------------------------------------------------------------ */
+const REEL_CARD_W = 104, REEL_WIN_INDEX = 34, REEL_LEN = 42;
+
+function openChest() {
+  if (Realm.current !== 'arena') return;
+  if (Arena.rewardsLeft <= 0) { toast('This chest is already empty'); return; }
+  // the reach rule lives here, so no caller can open it from across the arena
+  if (!Arena.nearChest) { toast('Jump up onto the plinth to reach the chest'); return; }
+  const left = Arena.required - Arena.kills;
+  if (left > 0) { toast(`${left} guards still hold the loop shut`); return; }
+  Arena.opened = true;
+  spinChest();
+}
+
+/* One roll of the reel. The hard route earns two of these, so this is separate from
+   openChest and can be run again without re-checking the gate. */
+function spinChest() {
+  const reward = rollFromPool(LOOP_POOL);
+  const total = Arena.rewardsTotal || 1;
+  const index = total - Arena.rewardsLeft + 1;
+  $('reel-title').textContent = total > 1
+    ? `Loop summit cache — reward ${index} of ${total}`
+    : 'Loop summit cache';
+  const cards = [];
+  for (let k = 0; k < REEL_LEN; k++) cards.push(k === REEL_WIN_INDEX ? reward : rollFromPool(LOOP_POOL));
+
+  const strip = $('reel-strip');
+  strip.style.transition = 'none';
+  strip.style.transform = 'translateX(0px)';
+  strip.innerHTML = cards.map(it => `
+    <div class="reel-card" style="border-color:${RARITY[it.rarity].css}">
+      <div class="rc-blade" style="background:linear-gradient(180deg,#fff,#${it.tint.toString(16).padStart(6,'0')});
+        box-shadow:0 0 10px ${RARITY[it.rarity].css}"></div>
+      <div class="rc-rar" style="color:${RARITY[it.rarity].css}">${RARITY[it.rarity].name}</div>
+      <div class="rc-name">${SWORD_BASES[it.baseId].name}</div>
+      <div class="rc-dps">${it.dps} DPS</div>
+    </div>`).join('');
+  $('reel-result').style.display = 'none';
+  $('reel-take').style.display = 'none';
+  showOverlay('chest-overlay');
+
+  // land the winning card under the centre marker
+  const win = $('reel-window');
+  const target = REEL_WIN_INDEX * REEL_CARD_W + REEL_CARD_W / 2 - win.clientWidth / 2
+                 + (Math.random() - 0.5) * (REEL_CARD_W * 0.5);
+  requestAnimationFrame(() => {
+    strip.style.transition = 'transform 4.6s cubic-bezier(0.08, 0.86, 0.05, 1)';
+    strip.style.transform = `translateX(${-target}px)`;
+  });
+  setTimeout(() => {
+    const res = $('reel-result');
+    res.style.display = 'block';
+    res.innerHTML = `<div class="rr-rar" style="color:${RARITY[reward.rarity].css}">${RARITY[reward.rarity].name}</div>
+      <div class="rr-name">${SWORD_BASES[reward.baseId].name}</div>
+      <div class="rr-stats">${reward.dmg} damage · ${reward.spd}/s · <b>${reward.dps} DPS</b></div>`;
+    const take = $('reel-take');
+    take.style.display = 'inline-block';
+    take.textContent = Arena.rewardsLeft > 1 ? 'Take it — one more to open' : 'Take it';
+    take.onclick = () => {
+      if (!Inv.add(reward)) { toast('Inventory full — drop something first (Q)'); return; }
+      buildViewModel();
+      Arena.rewardsLeft--;
+      if (Arena.rewardsLeft > 0) {
+        toast(`Claimed ${reward.label} — the hard route pays twice`);
+        spinChest();                      // straight into the next roll
+        return;
+      }
+      leaveArena(`Claimed ${reward.label} — ${reward.dps} DPS · loop completed`, 'won');
+    };
+  }, 4800);
+}
+
+function updateArena(dt) {
+  if (Realm.current !== 'arena' || !Arena.chestPos) return;
+  const c = Arena.chestPos;
+  const d = Math.hypot(c.x - Player.pos.x, c.z - Player.pos.z);
+  /* You have to be standing ON the plinth, not merely beside it. The plinth is
+     exactly one block up and ringed by flat summit floor, so a single jump always
+     gets you there — but it does have to be jumped. */
+  // being anywhere on the plinth counts, not just squarely in front of the chest
+  Arena.nearChest = d < 4.2 && Player.pos.y >= c.y - 0.25;
+  const onFloorNearby = d < 7 && Player.pos.y < c.y - 0.25;
+  const left = Arena.required - Arena.kills;
+  const banner = $('loop-banner');
+  if (Realm.current !== 'arena') return;
+
+  if (Arena.rewardsLeft > 0 && (Arena.nearChest || onFloorNearby)) {
+    if (left > 0) {
+      $('lb-name').textContent = `${left} ghosts still hold the loop shut`;
+      $('lb-info').textContent = 'Clear your route and the chest opens';
+    } else if (Arena.nearChest) {
+      $('lb-name').textContent = Arena.rewardsTotal > 1
+        ? `The summit chest — ${Arena.rewardsLeft} of ${Arena.rewardsTotal} rewards left`
+        : 'The summit chest';
+      $('lb-info').textContent = 'Loop-tier loot — better than anything lying in the map';
+    } else {
+      $('lb-name').textContent = 'Jump up onto the plinth';
+      $('lb-info').textContent = 'The chest sits one block above the summit floor';
+    }
+    banner.style.display = 'block';
+  } else {
+    banner.style.display = 'none';
+  }
+}
+
+/* =============================================================================
+   6 · MINI-GAME EXTENSION POINT
+   Loop entry is a registry plus a DOM event, so a mini-game can be dropped in
+   later without touching the world code.
+   ========================================================================== */
+const MiniGames = new Map();
+const HiCGame = {
+  registerMiniGame(id, def) { MiniGames.set(id, def); return id; },
+  listMiniGames() { return [...MiniGames.keys()]; },
+  get matrix() { return World.matrix; },
+  get loops() { return World.matrix ? World.matrix.loops : []; },
+  get player() { return Player; },
+  world: World,
+  MiniGames,
+  // state a mini-game legitimately needs to read or drive
+  get arena() { return Arena; },
+  get realm() { return Realm.current; },
+  get mobs() { return Mobs.list; },
+  get groundItems() { return GroundItems.list; },
+  get inventory() { return Inv; },
+  swing, drinkPotion, enterArena, leaveArena, openChest, setLoopState,
+  /* Point the view. Assigning Player.yaw on its own no longer works — the camera
+     eases towards the mouse target, so the target has to move with it. */
+  setLook,
+  rollFromPool, makeSword, LOOP_POOL, OVERWORLD_POOL, RARITY,
+  teleportToLoop,
+  /* Force the HUD, minimap and loop-proximity check to re-evaluate now. A
+     mini-game that moves the player or edits the matrix should call this on the
+     way out so the world it hands back is consistent. */
+  refreshHUD() {
+    if (!World.matrix) return false;
+    camera.updateMatrixWorld();
+    checkLoopProximity(); updateReadout(); drawMinimap(); drawMarkers();
+    return true;
+  },
+  // demo mode only: the loops that were planted, so calls can be scored honestly
+  get groundTruth() { return Source.synthetic ? SYNTH_TRUTH : null; },
+  /* Swap the loader over to the offline synthetic genome, the only dataset here
+     with known planted loops — the way to check that a change to the caller (or a
+     mini-game that depends on it) still finds what it should. Also reachable as
+     ?demo=1 on the URL, which adds it to the world list. */
+  useDemo() {
+    if (!Worlds.all.some(w => w.source === '__demo__')) {
+      Worlds.put(newWorldRecord({ source: '__demo__', label: 'Demo genome (synthetic)',
+        chr: 'demoChr', start: 0, binsize: 25000 }));
+    }
+    renderWorldList();
+    return openWorld(Worlds.all.find(w => w.source === '__demo__').id, 'testing');
+  },
+  get worlds() { return Worlds; },
+  saveActiveWorld,
+};
+window.HiCGame = HiCGame;
+
+function loopContext(loop) {
+  const m = World.matrix;
+  return {
+    loop,
+    chr: m.chr, binsize: m.binsize,
+    anchorA: { bin: loop.i, start: m.posOf(loop.i), end: m.posOf(loop.i) + m.binsize },
+    anchorB: { bin: loop.j, start: m.posOf(loop.j), end: m.posOf(loop.j) + m.binsize },
+    span: loop.span, oe: loop.oe, raw: loop.raw, enrichment: loop.enr, background: loop.bg,
+    matrix: m, world: World, player: Player,
+  };
+}
+
+/* =============================================================================
+   7 · RENDERER / MAIN LOOP
+   ========================================================================== */
+let renderer, camera, clock, running = false;
+let currentLoop = null;                 // loop the player is standing in
+let hudAccum = 0;
+
+function initThree() {
+  const canvas = $('game');
+  renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
+  renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+  renderer.outputColorSpace = THREE.SRGBColorSpace;
+  camera = new THREE.PerspectiveCamera(74, innerWidth / innerHeight, 0.1, 1400);
+  World.scene = new THREE.Scene();
+  World.scene.fog = new THREE.Fog(0x0a0e1a, 150, 900);
+  World.scene.add(camera);
+  clock = new THREE.Clock();
+  onResize();
+  addEventListener('resize', onResize);
+}
+function onResize() {
+  if (!renderer) return;
+  renderer.setSize(innerWidth, innerHeight, false);
+  camera.aspect = innerWidth / innerHeight;
+  camera.updateProjectionMatrix();
+  resizeMarkers();
+}
+
+function frame() {
+  requestAnimationFrame(frame);
+  if (!running) return;
+  const dt = Math.min(clock.getDelta(), 0.05);
+  if (Player.invuln > 0) Player.invuln -= dt;
+  if (attackCd > 0) attackCd -= dt;
+  updatePlayer(dt);
+  applyCamera(camera);
+  camera.updateMatrixWorld();          // markers project through matrixWorldInverse
+  updateViewModel(dt);
+  updateGroundItems(dt);
+  updateMobs(dt);
+  updateArena(dt);
+  if (Realm.current === 'overworld') {
+    checkLoopProximity();
+    // the HUD text and minimap do not need 60 Hz, and both touch the DOM/2D canvas
+    hudAccum += dt;
+    if (hudAccum > 0.08) { hudAccum = 0; updateReadout(); drawMinimap(); }
+  }
+  drawMarkers();                       // loop markers and mob health bars, every frame
+  renderer.render(Active.scene, camera);
+}
+
+/* =============================================================================
+   8 · HUD
+   ========================================================================== */
+const LOOP_RADIUS = 3;
+
+function checkLoopProximity() {
+  if (!World.beaconSpots) return;
+  const bi = binAt(Player.pos.x), bj = binAt(Player.pos.z);
+  let hit = null;
+  for (const s of World.beaconSpots) {
+    if (Math.abs(s.bi - bi) <= LOOP_RADIUS && Math.abs(s.bj - bj) <= LOOP_RADIUS) { hit = s.loop; break; }
+  }
+  if (hit === currentLoop) return;
+  currentLoop = hit;
+  const banner = $('loop-banner');
+  if (!hit) { banner.style.display = 'none'; return; }
+  const m = World.matrix;
+  const tag = hit.state === 'won' ? ' · COMPLETED' : hit.state === 'lost' ? ' · FAILED, open again' : '';
+  $('lb-name').textContent = `Loop #${hit.id} · ${m.coordOf(hit.i)} ↔ ${m.coordOf(hit.j)}${tag}`;
+  $('lb-info').textContent = `span ${bp(hit.span)} · O/E ${hit.oe.toFixed(1)} · ${hit.enr.toFixed(1)}× above local background`;
+  banner.style.display = 'block';
+  window.dispatchEvent(new CustomEvent('hicgame:loopenter', { detail: loopContext(hit) }));
+}
+
+function updateReadout() {
+  const m = World.matrix, N = m.N;
+  const i = binAt(Player.pos.x), j = binAt(Player.pos.z);
+  $('ro-x').textContent = m.coordOf(i);
+  $('ro-z').textContent = m.coordOf(j);
+  $('ro-sep').textContent = i === j ? 'on the diagonal' : bp(Math.abs(i - j) * m.binsize);
+  const bl = m.blank[i] || m.blank[j];
+  $('ro-oe').textContent = bl ? 'unmappable' : m.oe[i * N + j].toFixed(2);
+  $('ro-obs').textContent = bl ? '—' : commas(m.obs[i * N + j]) + (m.norm === 'NONE' ? '' : ` (${m.norm})`);
+  $('ro-h').textContent = `y ${Player.pos.y.toFixed(0)} · h ${World.height[i * N + j]}`;
+  $('ro-mode').textContent = Player.mapView ? 'map view' : (Player.fly ? 'flying' : 'walking');
+}
+
+/* 2D contact map, the view a biologist would actually publish, with the player's
+   position drawn on it — the bridge between "world" and "heatmap". */
+function drawMinimap() {
+  const cv = $('minimap'), ctx = cv.getContext('2d');
+  const N = World.N;
+  if (cv.width !== N) { cv.width = cv.height = N; cv.style.width = cv.style.height = '192px'; }
+  if (!World._mmImage || World._mmKey !== World.paletteKey + World.mode + World.smooth) {
+    const img = ctx.createImageData(N, N);
+    const pal = PALETTES[World.paletteKey];
+    for (let i = 0; i < N; i++) for (let j = 0; j < N; j++) {
+      const t = World.tval[i * N + j];
+      const c = t < 0 ? VOID_COLOR : rampColor(pal, t);
+      const o = (j * N + i) * 4;                 // i -> screen x, j -> screen y
+      img.data[o] = c[0] * 255; img.data[o + 1] = c[1] * 255; img.data[o + 2] = c[2] * 255; img.data[o + 3] = 255;
+    }
+    World._mmImage = img; World._mmKey = World.paletteKey + World.mode + World.smooth;
+  }
+  ctx.putImageData(World._mmImage, 0, 0);
+
+  // loops, coloured by whether they have been cleared
+  ctx.lineWidth = Math.max(1, N / 160);
+  for (const L of World.matrix.loops) {
+    const st = BEACON_STATE[L.state] || BEACON_STATE.new;
+    ctx.strokeStyle = `rgb(${st.css})`;
+    ctx.beginPath(); ctx.arc(L.i + 0.5, L.j + 0.5, 3, 0, 7); ctx.stroke();
+    ctx.beginPath(); ctx.arc(L.j + 0.5, L.i + 0.5, 3, 0, 7); ctx.stroke();
+  }
+  // player + facing, converted from blocks back to bin space
+  const px = Player.pos.x / BIN_SCALE, pz = Player.pos.z / BIN_SCALE;
+  ctx.fillStyle = '#ffffff';
+  ctx.fillRect(px - 1.5, pz - 1.5, 3, 3);
+  ctx.strokeStyle = 'rgba(255,255,255,0.85)'; ctx.lineWidth = 1;
+  ctx.beginPath(); ctx.moveTo(px, pz);
+  ctx.lineTo(px - Math.sin(Player.yaw) * 9, pz - Math.cos(Player.yaw) * 9);
+  ctx.stroke();
+}
+
+/* ---------------------------------------------------------------------------
+   Loop signals — a transparent layer over the 3D view.
+   Every loop anchor gets a screen-space marker: a ring with its id and strength
+   when it is in view, an arrow pinned to the screen edge pointing the way when it
+   is not. Both triangles of the matrix are marked, because both are real places
+   you can stand. This is the wayfinding layer; the beacons in the world are only
+   a local glow.
+   ------------------------------------------------------------------------ */
+let markerDPR = 1;
+const _mWorld = new THREE.Vector3(), _mCam = new THREE.Vector3();
+
+function resizeMarkers() {
+  const cv = $('markers');
+  if (!cv) return;
+  markerDPR = Math.min(devicePixelRatio || 1, 2);
+  cv.width = Math.max(1, Math.round(innerWidth * markerDPR));
+  cv.height = Math.max(1, Math.round(innerHeight * markerDPR));
+  cv.style.width = innerWidth + 'px';
+  cv.style.height = innerHeight + 'px';
+}
+
+function drawMarkers() {
+  const cv = $('markers');
+  if (!cv) return;
+  const ctx = cv.getContext('2d');
+  ctx.setTransform(markerDPR, 0, 0, markerDPR, 0, 0);
+  ctx.clearRect(0, 0, innerWidth, innerHeight);
+  if (Realm.current === 'overworld') drawLoopMarkers(ctx);
+  drawMobBars(ctx);
+}
+
+/* Health bars for every live mob, drawn in screen space on the same overlay.
+   Keeping them out of the 3D scene means no billboards to keep turned towards the
+   camera and no extra draw calls per enemy. */
+function drawMobBars(ctx) {
+  if (!Mobs.list.length) return;
+  const W = innerWidth, H = innerHeight, cam = camera.position;
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  for (const mob of Mobs.list) {
+    if (mob.dead) continue;
+    const p = mob.mesh.position;
+    _mWorld.set(p.x, p.y + 2.4, p.z);
+    _mCam.copy(_mWorld).applyMatrix4(camera.matrixWorldInverse);
+    if (_mCam.z > -0.5) continue;                          // behind us
+    const dist = Math.hypot(p.x - cam.x, p.z - cam.z);
+    if (dist > 45) continue;
+    _mWorld.project(camera);
+    const sx = (_mWorld.x * 0.5 + 0.5) * W, sy = (-_mWorld.y * 0.5 + 0.5) * H;
+    if (sx < -60 || sx > W + 60 || sy < -40 || sy > H + 40) continue;
+
+    const bw = clamp(70 - dist * 0.85, 26, 70), bh = 6;
+    const frac = clamp(mob.hp / mob.maxHp, 0, 1);
+    ctx.globalAlpha = clamp(1 - (dist - 20) / 32, 0.35, 1);
+    ctx.fillStyle = 'rgba(4,7,14,0.8)';
+    ctx.fillRect(sx - bw / 2 - 1, sy - bh / 2 - 1, bw + 2, bh + 2);
+    ctx.fillStyle = frac > 0.5 ? '#4fd06a' : frac > 0.22 ? '#e8c33c' : '#e0402c';
+    ctx.fillRect(sx - bw / 2, sy - bh / 2, bw * frac, bh);
+    ctx.strokeStyle = 'rgba(0,0,0,0.7)'; ctx.lineWidth = 1;
+    ctx.strokeRect(sx - bw / 2 - 1.5, sy - bh / 2 - 1.5, bw + 3, bh + 3);
+    if (dist < 18) {
+      ctx.font = '600 10px Consolas, monospace';
+      ctx.fillStyle = '#e8ecf4';
+      ctx.fillText(`${Math.max(0, Math.ceil(mob.hp))} / ${Math.round(mob.maxHp)}`, sx, sy - bh - 6);
+    }
+  }
+  ctx.globalAlpha = 1;
+}
+
+function drawLoopMarkers(ctx) {
+  const spots = World.beaconSpots;
+  if (!spots || !spots.length) return;
+
+  const W = innerWidth, H = innerHeight, cx = W / 2, cy = H / 2;
+  const cam = camera.position;
+
+  const list = spots.map(s => {
+    const wy = groundTop(s.wx, s.wz) + 9;
+    return { s, wx: s.wx, wy, wz: s.wz, dist: Math.hypot(s.wx - cam.x, s.wz - cam.z) };
+  }).sort((a, b) => a.dist - b.dist).slice(0, 14);
+
+  ctx.font = '600 11px Consolas, monospace';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.lineWidth = 1.6;
+
+  for (const it of list) {
+    _mWorld.set(it.wx, it.wy, it.wz);
+    _mCam.copy(_mWorld).applyMatrix4(camera.matrixWorldInverse);
+    const inFront = _mCam.z < -0.5;
+
+    let sx = 0, sy = 0, onScreen = false;
+    if (inFront) {
+      _mWorld.project(camera);
+      sx = (_mWorld.x * 0.5 + 0.5) * W;
+      sy = (-_mWorld.y * 0.5 + 0.5) * H;
+      onScreen = sx > 14 && sx < W - 14 && sy > 14 && sy < H - 14;
+    }
+
+    const active = it.s.loop === currentLoop;
+    const fade = clamp(1 - (it.dist - 90) / 420, 0.32, 1);
+    const st = BEACON_STATE[it.s.loop.state] || BEACON_STATE.new;
+    const tint = active ? '255,255,255' : st.css;
+
+    if (onScreen) {
+      const r = active ? 13 : 9;
+      ctx.globalAlpha = active ? 1 : fade;
+      ctx.strokeStyle = `rgba(${tint},0.95)`;
+      ctx.beginPath();                                  // diamond
+      ctx.moveTo(sx, sy - r); ctx.lineTo(sx + r, sy);
+      ctx.lineTo(sx, sy + r); ctx.lineTo(sx - r, sy);
+      ctx.closePath(); ctx.stroke();
+      ctx.fillStyle = `rgba(${tint},0.16)`; ctx.fill();
+
+      ctx.fillStyle = `rgba(${tint},1)`;
+      ctx.fillText(`#${it.s.loop.id}`, sx, sy - r - 9);
+      if (it.dist < 210) {
+        ctx.globalAlpha = active ? 1 : fade * 0.85;
+        ctx.fillStyle = 'rgba(226,240,246,0.92)';
+        ctx.fillText(`${it.s.loop.enr.toFixed(1)}×  ${Math.round(it.dist)} blk`, sx, sy + r + 10);
+      }
+    } else {
+      // off screen or behind: pin an arrow to the border in its direction
+      let vx = _mCam.x, vy = -_mCam.y;
+      const len = Math.hypot(vx, vy);
+      if (len < 1e-4) { vx = 0; vy = -1; } else { vx /= len; vy /= len; }
+      const pad = 30;
+      const m = Math.min(
+        Math.abs(vx) < 1e-4 ? Infinity : (cx - pad) / Math.abs(vx),
+        Math.abs(vy) < 1e-4 ? Infinity : (cy - pad) / Math.abs(vy));
+      sx = cx + vx * m; sy = cy + vy * m;
+
+      ctx.globalAlpha = fade * 0.8;
+      ctx.save();
+      ctx.translate(sx, sy);
+      ctx.rotate(Math.atan2(vy, vx));
+      ctx.fillStyle = `rgba(${tint},0.9)`;
+      ctx.beginPath();
+      ctx.moveTo(9, 0); ctx.lineTo(-6, 5.5); ctx.lineTo(-6, -5.5);
+      ctx.closePath(); ctx.fill();
+      ctx.restore();
+      ctx.globalAlpha = fade * 0.7;
+      ctx.fillStyle = 'rgba(226,240,246,0.9)';
+      ctx.fillText(`#${it.s.loop.id}`, sx - vx * 15, sy - vy * 15);
+    }
+  }
+  ctx.globalAlpha = 1;
+}
+
+/* zoomed neighbourhood of one loop, drawn in the loop overlay */
+function drawLoopZoom(loop) {
+  const cv = $('loopZoom'), ctx = cv.getContext('2d');
+  const R = 14, side = 2 * R + 1, px = 7;
+  cv.width = side * px; cv.height = side * px;
+  const m = World.matrix, N = m.N, pal = PALETTES[World.paletteKey];
+  for (let a = -R; a <= R; a++) for (let b = -R; b <= R; b++) {
+    const i = loop.i + a, j = loop.j + b;
+    let c = VOID_COLOR;
+    if (i >= 0 && j >= 0 && i < N && j < N) {
+      const t = World.tval[i * N + j];
+      c = t < 0 ? VOID_COLOR : rampColor(pal, t);
+    }
+    ctx.fillStyle = `rgb(${c[0] * 255 | 0},${c[1] * 255 | 0},${c[2] * 255 | 0})`;
+    ctx.fillRect((a + R) * px, (b + R) * px, px, px);
+  }
+  ctx.strokeStyle = '#5fe3f5'; ctx.lineWidth = 2;
+  ctx.strokeRect(R * px - 1, R * px - 1, px + 2, px + 2);
+}
+
+/* =============================================================================
+   9 · LOOP OVERLAY / MINI-GAME HANDOFF
+   ========================================================================== */
+function openLoopOverlay(loop) {
+  const m = World.matrix, ctx = loopContext(loop);
+  $('lo-title').textContent = `Loop #${loop.id}`;
+  $('lo-sub').textContent = `${m.chr} · ${bp(m.binsize)} bins · ${m.norm} normalized`;
+  $('lo-a').textContent = `${m.coordOf(loop.i)} (+${bp(m.binsize)})`;
+  $('lo-b').textContent = `${m.coordOf(loop.j)} (+${bp(m.binsize)})`;
+  $('lo-span').textContent = bp(loop.span);
+  $('lo-obs').textContent = commas(loop.raw) + ' raw';
+  $('lo-oe').textContent = loop.oe.toFixed(2) + '×';
+  $('lo-enr').textContent = loop.enr.toFixed(2) + '× above background';
+  $('lo-bg').textContent =
+    `donut ${loop.bgD.toFixed(2)} · LL ${loop.bgL.toFixed(2)} · H ${loop.bgH.toFixed(2)} · V ${loop.bgV.toFixed(2)}`;
+  $('lo-explain').innerHTML =
+    `These two stretches of ${m.chr} sit <b>${bp(loop.span)}</b> apart along the chromosome, yet they touch
+     <b>${loop.enr.toFixed(1)}× more often</b> than the neighbouring pixels do. That is what a chromatin
+     loop is: the intervening DNA is extruded into a bulge and the two anchors are held together — usually
+     by cohesin stalled at a pair of inward-facing CTCF sites. Loops like this one are how an enhancer
+     hundreds of kilobases away can regulate a promoter it never gets near in linear sequence.`;
+
+  drawLoopZoom(loop);
+
+  const slot = $('lo-slot');
+  if (MiniGames.size === 0) {
+    slot.innerHTML = `
+      <h3 style="font-size:11px;letter-spacing:1.5px;color:#7f92b4;text-transform:uppercase;margin-bottom:9px">
+        Mini-game slot — nothing registered yet</h3>
+      <div class="note">This loop is fully described and handed off; the game itself is the next task.
+        Ideas that fit the data already on this screen:</div>
+      <ul class="ideas" style="margin-top:9px">
+        <li><b>Loop the extruder</b> — play cohesin: reel in DNA from the middle and stop at the two
+          CTCF anchors. Overshoot an anchor and the loop collapses. Teaches loop extrusion directly.</li>
+        <li><b>Anchor hunt</b> — you are dropped on the diagonal between the anchors and must find both
+          by reading the map, with the beacon hidden. Teaches map reading.</li>
+        <li><b>Real or artefact?</b> — shown a pixel and its donut, decide loop vs. stripe vs. TAD corner
+          vs. noise. This is literally the judgement a loop caller makes, and the four backgrounds
+          above are the evidence.</li>
+        <li><b>Wire the enhancer</b> — connect an enhancer at one anchor to the right promoter at the
+          other; wrong pairings mis-express the gene.</li>
+        <li><b>Hold the boundary</b> — defend the CTCF anchor as extrusion pushes past; if it slips,
+          the TAD merges with its neighbour and the map visibly changes.</li>
+      </ul>
+      <code>HiCGame.registerMiniGame('loop-extruder', {
+  name: 'Loop the extruder',
+  onEnter(ctx) { /* ctx.anchorA, ctx.anchorB, ctx.span, ctx.matrix … */ }
+})</code>`;
+    $('lo-play').disabled = true;
+    $('lo-play').textContent = 'No mini-game registered';
+  } else {
+    const first = [...MiniGames.entries()][0];
+    const done = loop.state === 'won';
+    slot.innerHTML = `<h3 style="font-size:11px;letter-spacing:1.5px;color:#7f92b4;text-transform:uppercase;margin-bottom:9px">
+      Mini-game</h3><div class="note">${done
+        ? 'This loop is <b>completed</b> — its beacon is green and it cannot be run again.'
+        : loop.state === 'lost'
+          ? 'You were driven out of this loop last time. Its beacon is red, and it is still open.'
+          : `<b>${first[1].name || first[0]}</b> is registered and will receive this loop.`}</div>`;
+    $('lo-play').disabled = done;
+    $('lo-play').textContent = done ? 'Already completed' : `Play: ${first[1].name || first[0]}`;
+    $('lo-play').onclick = done ? null : () => { closeOverlays(); first[1].onEnter?.(ctx); };
+  }
+
+  showOverlay('loop-overlay');
+}
+
+const OVERLAY_IDS = ['loop-overlay', 'help-overlay', 'path-overlay', 'chest-overlay',
+                     'death-overlay', 'pause-overlay'];
+function anyOverlayOpen() { return OVERLAY_IDS.some(id => $(id).style.display === 'flex'); }
+
+function showOverlay(id) {
+  $(id).style.display = 'flex';
+  running = false;
+  document.exitPointerLock?.();
+}
+function closeOverlays() {
+  for (const id of OVERLAY_IDS) $(id).style.display = 'none';
+  // help is reachable from the menu too, where there is no world to resume into
+  running = !!World.matrix && $('loader').style.display === 'none';
+  clock.getDelta();
+}
+
+/* =============================================================================
+   10 · INPUT
+   ========================================================================== */
+/* ---------------------------------------------------------------------------
+   Pause.
+   Escape cannot be caught with a keydown while the pointer is locked — the browser
+   swallows it to release the cursor. So the pause menu hangs off losing the lock
+   instead, which is the only reliable signal that Escape was pressed in-game.
+   ------------------------------------------------------------------------ */
+function pauseGame() {
+  if (!World.matrix || anyOverlayOpen()) return;
+  const rec = Worlds.get(ActiveWorldId);
+  $('pause-where').textContent = (rec ? rec.name : 'this world') +
+    (Realm.current === 'arena' ? ' — inside a loop' : '');
+  saveActiveWorld();
+  showOverlay('pause-overlay');
+}
+
+let helpCameFromPause = false;
+
+function resumeGame() {
+  helpCameFromPause = false;
+  closeOverlays();
+  $('game').requestPointerLock?.();
+}
+
+/* Closing the help returns wherever it was opened from. */
+function closeHelp() {
+  $('help-overlay').style.display = 'none';
+  if (helpCameFromPause) { helpCameFromPause = false; showOverlay('pause-overlay'); }
+  else closeOverlays();
+}
+
+function bindInput() {
+  const canvas = $('game');
+
+  document.addEventListener('pointerlockchange', () => {
+    if (document.pointerLockElement === canvas) { lookSkip = 2; return; }
+    // lock lost with nothing else on screen: that was Escape
+    if (running && !anyOverlayOpen() && $('loader').style.display === 'none') pauseGame();
+  });
+  canvas.addEventListener('mousedown', e => {
+    if (anyOverlayOpen() || $('loader').style.display !== 'none') return;
+    if (document.pointerLockElement !== canvas) { canvas.requestPointerLock?.(); return; }
+    if (e.button === 0) swing();
+    else if (e.button === 2) drinkPotion();
+  });
+  canvas.addEventListener('contextmenu', e => e.preventDefault());
+  /* Mouse look feeds a target angle, which updatePlayer eases towards. Two guards
+     against the view snapping round:
+       - the first events after acquiring the lock are dropped, because the browser
+         reports the jump from the old cursor position as one enormous delta;
+       - every delta is clamped, since drivers and OS pointer wrap occasionally emit
+         a single absurd spike. A real flick is well under this.
+     The easing on top removes the frame-to-frame jitter that made it feel rough. */
+  document.addEventListener('mousemove', e => {
+    if (document.pointerLockElement !== canvas) return;
+    // map view overrides the camera, so accepting input there would let the target
+    // drift away from the actual angle and snap the moment you drop back down
+    if (Player.mapView) return;
+    if (lookSkip > 0) { lookSkip--; return; }
+    const dx = clamp(e.movementX, -MAX_LOOK_DELTA, MAX_LOOK_DELTA);
+    const dy = clamp(e.movementY, -MAX_LOOK_DELTA, MAX_LOOK_DELTA);
+    lookYaw -= dx * LOOK_SENS;
+    lookPitch = clamp(lookPitch - dy * LOOK_SENS, -1.5, 1.5);
+  });
+
+  addEventListener('keydown', e => {
+    const k = e.key.toLowerCase();
+    keys[k] = true;
+
+    const overlayOpen = anyOverlayOpen();
+    // the path choice, the chest reel and the death screen are not dismissible
+    if (k === 'escape') {
+      if ($('pause-overlay').style.display === 'flex') resumeGame();
+      else if (overlayOpen && $('path-overlay').style.display !== 'flex'
+                           && $('death-overlay').style.display !== 'flex'
+                           && $('chest-overlay').style.display !== 'flex') closeOverlays();
+      else if (running && $('loader').style.display === 'none') pauseGame();
+      return;
+    }
+    if (overlayOpen) return;
+    // while the loader is up the keyboard belongs to the form, not the game
+    if ($('loader').style.display !== 'none') return;
+    if (k === ' ') e.preventDefault();          // stop the page scrolling on jump
+    if (k === 'w' && !e.repeat) noteWTap(performance.now());
+
+    switch (k) {
+      case 'f':
+        if (!Game.testing) { toast('Flight is off in Explorer mode'); break; }
+        Player.fly = !Player.fly; Player.vel.y = 0;
+        break;
+      case 'm': toggleMapView(); break;
+      case 'n': World.mode = World.mode === 'oe' ? 'obs' : 'oe'; onFieldModeChange(); break;
+      case 'p': {
+        const idx = (PALETTE_ORDER.indexOf(World.paletteKey) + 1) % PALETTE_ORDER.length;
+        World.paletteKey = PALETTE_ORDER[idx];
+        World._mmImage = null;
+        rebuildTerrain();
+        break;
+      }
+      case 'b':
+        World.showBoundaries = !World.showBoundaries;
+        rebuildTerrain();                       // boundaries are painted into the terrain
+        break;
+      case 'g':                                   // raw spiky data vs smoothed relief
+        World.smooth = !World.smooth;
+        onFieldModeChange();
+        break;
+      case 'l':
+        if (!Game.testing) { toast('Loop teleport is a Testing-mode tool — follow the markers instead'); break; }
+        teleportToLoop(1);
+        break;
+      case 'e':
+        if (Realm.current === 'arena') { if (Arena.nearChest) openChest(); }
+        else if (currentLoop) openLoopOverlay(currentLoop);
+        break;
+      case 'q': dropHeld(); break;
+      case '1': case '2': case '3': case '4': case '5': case '6':
+        Inv.sel = +k - 1; drawInventory(); buildViewModel();
+        break;
+      case 'h': showOverlay('help-overlay'); break;
+      case 'r': backToLoader(); break;
+    }
+  });
+  addEventListener('keyup', e => {
+    const k = e.key.toLowerCase();
+    keys[k] = false;
+    if (k === 'w') Player.sprinting = false;      // letting go of W ends the sprint
+  });
+  addEventListener('blur', () => {
+    for (const k in keys) keys[k] = false;
+    Player.sprinting = false;
+  });
+
+  $('lo-close').onclick = closeOverlays;
+  $('help-close').onclick = closeHelp;
+  $('death-out').onclick = () => leaveArena('Driven out — that beacon is red now, try it again', 'lost');
+  $('pause-resume').onclick = resumeGame;
+  // reading the help from the pause menu should hand you back to the pause menu,
+  // not drop you into the world with the cursor loose
+  $('pause-help').onclick = () => { helpCameFromPause = true;
+    $('pause-overlay').style.display = 'none'; showOverlay('help-overlay'); };
+  $('pause-quit').onclick = () => { closeOverlays(); backToLoader(); };
+}
+
+/* Labels only — safe to call without paying for a geometry rebuild. */
+function updateFieldLabels() {
+  const oe = World.mode === 'oe';
+  $('minimap-cap').textContent = oe ? 'contact map · O/E' : 'contact map · observed';
+  $('legend-title').textContent = oe ? 'O/E contact enrichment' : 'observed contacts (log)';
+  $('legend-scale').innerHTML = oe
+    ? '<span>depleted</span><span>1×</span><span>enriched</span>'
+    : '<span>0</span><span>—</span><span>max</span>';
+}
+
+function onFieldModeChange() {
+  World._mmImage = null;
+  rebuildTerrain();
+  updateFieldLabels();
+  // the terrain just changed shape under the player
+  Player.pos.y = Math.max(Player.pos.y, groundTop(Player.pos.x, Player.pos.z));
+}
+
+/* Map view lifts the camera straight above the region. Fog has to come off while
+   up there or the whole map dissolves into the horizon colour. */
+let SAVED_FOG = null;
+function toggleMapView() {
+  Player.mapView = !Player.mapView;
+  if (Player.mapView) {
+    Player.savedY = Player.pos.y;
+    SAVED_FOG = World.scene.fog;
+    World.scene.fog = null;
+  } else {
+    if (SAVED_FOG) World.scene.fog = SAVED_FOG;
+    Player.pos.y = Math.max(Player.savedY, groundTop(Player.pos.x, Player.pos.z));
+  }
+}
+
+/* The point on the map whose nearest beacon is as far away as possible. Coarse grid
+   is deliberate — this only has to find a corner, not the exact optimum. */
+function farthestFromBeacons() {
+  const S = World.blocks, spots = World.beaconSpots || [];
+  let best = null;
+  for (let x = 8; x < S - 8; x += 8) {
+    for (let z = 8; z < S - 8; z += 8) {
+      if (World.bvoid[Math.floor(x) * S + Math.floor(z)]) continue;
+      let d = Infinity;
+      for (const s of spots) {
+        const dd = Math.hypot(s.wx - x, s.wz - z);
+        if (dd < d) d = dd;
+      }
+      if (!spots.length) d = Math.min(x, z, S - x, S - z);   // no loops: hug a corner
+      if (!best || d > best.d) best = { x: x + 0.5, z: z + 0.5, d };
+    }
+  }
+  return best || { x: S / 2, z: S / 2, d: 0 };
+}
+
+let loopCursor = -1;
+function teleportToLoop(step) {
+  const loops = World.matrix.loops;
+  if (!loops.length) return;
+  loopCursor = (loopCursor + step + loops.length) % loops.length;
+  const L = loops[loopCursor];
+  const wx = binCentreBlock(L.i), wz = binCentreBlock(L.j);
+  Player.pos.set(wx, groundTop(wx, wz) + (Player.fly ? 10 : 1), wz);
+  Player.vel.set(0, 0, 0);
+  Player.camY = Player.pos.y;
+  Player.mapView = false;
+  if (SAVED_FOG && !World.scene.fog) World.scene.fog = SAVED_FOG;
+}
+
+/* =============================================================================
+   11 · LOADER FLOW
+   ========================================================================== */
+/* =============================================================================
+   11 · WORLDS
+   Each Hi-C experiment becomes its own saved world. A world record is small — the
+   source string, the region, and what you have done there — so the map is rebuilt
+   from the file on load rather than stored. That keeps saves tiny and means a world
+   always reflects the real data rather than a stale copy of it.
+   ========================================================================== */
+const WORLD_BINS = 192;                 // x BIN_SCALE blocks on each side
+const DEFAULT_RES = 25000;
+const NORM_PREFERENCE = ['SCALE', 'KR', 'VC_SQRT', 'VC', 'NONE'];
+const STORE_KEY = 'loopcraft.worlds.v1';
+
+/* A suggested first world, so a new player is not staring at an empty list and a
+   text box. Same deep HCT116 map as before, at the loop-rich locus. */
+const SUGGESTED = { source: 'ENCFF148QCR', chr: 'chr8', startMb: 127, binsize: 25000 };
+
+function pickNorm(available) {
+  const sorted = (available || []).slice().sort((a, b) => {
+    const ia = NORM_PREFERENCE.indexOf(a), ib = NORM_PREFERENCE.indexOf(b);
+    return (ia < 0 ? 99 : ia) - (ib < 0 ? 99 : ib);
+  });
+  return sorted[0] || 'NONE';
+}
+
+const Worlds = {
+  all: [],
+  load() {
+    try {
+      const raw = localStorage.getItem(STORE_KEY);
+      this.all = raw ? JSON.parse(raw) : [];
+      if (!Array.isArray(this.all)) this.all = [];
+    } catch { this.all = []; }
+    return this.all;
+  },
+  save() {
+    try { localStorage.setItem(STORE_KEY, JSON.stringify(this.all)); }
+    catch (e) { console.warn('Could not save worlds', e); }
+  },
+  get(id) { return this.all.find(w => w.id === id); },
+  put(rec) {
+    const k = this.all.findIndex(w => w.id === rec.id);
+    if (k < 0) this.all.push(rec); else this.all[k] = rec;
+    this.save();
+  },
+  remove(id) { this.all = this.all.filter(w => w.id !== id); this.save(); },
+};
+
+let ActiveWorldId = null;
+
+/* Loops are keyed by genomic position, not bin index: positions survive a change to
+   the caller or the bin grid, bin numbers do not. */
+const loopKey = (m, L) => `${m.posOf(L.i)}-${m.posOf(L.j)}`;
+
+function newWorldRecord({ source, label, url, chr, start, binsize, genome }) {
+  return {
+    id: 'w' + Date.now().toString(36) + Math.floor(Math.random() * 1e4).toString(36),
+    name: label || source,
+    source, url: url || '', genome: genome || '',
+    chr, start, binsize, bins: WORLD_BINS, norm: '',
+    created: Date.now(), lastPlayed: 0,
+    won: [], lost: [], loopsTotal: null,
+    inv: [null, null, null, null, null, null], sel: 0,
+    taken: [], hp: 20, at: null,
+  };
+}
+
+/* ---- capture the live game into the active record ---- */
+function saveActiveWorld() {
+  const rec = Worlds.get(ActiveWorldId);
+  if (!rec || !World.matrix) return;
+  const m = World.matrix;
+  rec.won = m.loops.filter(l => l.state === 'won').map(l => loopKey(m, l));
+  rec.lost = m.loops.filter(l => l.state === 'lost').map(l => loopKey(m, l));
+  rec.loopsTotal = m.loops.length;
+  rec.norm = m.norm;
+  rec.inv = Inv.slots.map(it => !it ? null
+    : it.kind === 'potion' ? { kind: 'potion' }
+    : { kind: 'sword', baseId: it.baseId, rarity: it.rarity });
+  rec.sel = Inv.sel;
+  // seeded pickups are recorded by index; dropped ones have no seed, so they are
+  // stored in full and rebuilt on load
+  rec.taken = GroundItems.list.map((g, k) => (g.taken && !g.dropped) ? k : -1).filter(k => k >= 0);
+  rec.dropped = GroundItems.list.filter(g => g.dropped && !g.taken).map(g => ({
+    x: +g.x.toFixed(2), z: +g.z.toFixed(2),
+    it: g.item.kind === 'potion' ? { kind: 'potion' }
+      : { kind: 'sword', baseId: g.item.baseId, rarity: g.item.rarity },
+  }));
+  rec.hp = Player.hp;
+  if (Realm.current === 'overworld') {
+    rec.at = { x: +Player.pos.x.toFixed(2), z: +Player.pos.z.toFixed(2) };
+  }
+  rec.lastPlayed = Date.now();
+  Worlds.put(rec);
+}
+
+/* ---- restore a record onto the freshly built world ---- */
+function applySavedProgress(rec) {
+  const m = World.matrix;
+  const won = new Set(rec.won || []), lost = new Set(rec.lost || []);
+  for (const L of m.loops) {
+    const k = loopKey(m, L);
+    L.state = won.has(k) ? 'won' : lost.has(k) ? 'lost' : 'new';
+  }
+  buildBeacons();                                   // repaint with restored states
+  Inv.slots = (rec.inv || []).map(s => !s ? null
+    : s.kind === 'potion' ? makePotion() : makeSword(s.baseId, s.rarity));
+  while (Inv.slots.length < 6) Inv.slots.push(null);
+  Inv.sel = clamp(rec.sel || 0, 0, 5);
+  for (const k of rec.taken || []) {
+    const gi = GroundItems.list[k];
+    if (gi) { gi.taken = true; gi.mesh.visible = false; }
+  }
+  for (const d of rec.dropped || []) {
+    const item = d.it.kind === 'potion' ? makePotion() : makeSword(d.it.baseId, d.it.rarity);
+    const y = groundTop(d.x, d.z);
+    const mesh = itemPickupMesh(item);
+    mesh.position.set(d.x, y + 0.1, d.z);
+    GroundItems.group.add(mesh);
+    GroundItems.list.push({ item, mesh, x: d.x, z: d.z, y, taken: false, dropped: true, cooldown: 0 });
+  }
+  Player.hp = clamp(rec.hp ?? 20, 1, Player.maxHp);
+  if (rec.at && insideWorld(rec.at.x, rec.at.z)) {
+    Player.pos.set(rec.at.x, groundTop(rec.at.x, rec.at.z) + (Player.fly ? 22 : 1), rec.at.z);
+    Player.camY = Player.pos.y;
+  }
+  updateLoopCounter();
+  drawInventory(); drawHearts(); buildViewModel();
+}
+
+/* ---- the world list screen ---- */
+function showScreen(which) {
+  $('screen-worlds').style.display = which === 'worlds' ? 'block' : 'none';
+  $('screen-new').style.display = which === 'new' ? 'block' : 'none';
+  setStatus('');
+}
+
+function renderWorldList() {
+  const host = $('world-list');
+  const list = Worlds.all.slice().sort((a, b) => (b.lastPlayed || b.created) - (a.lastPlayed || a.created));
+  $('no-worlds').style.display = list.length ? 'none' : 'block';
+  host.innerHTML = list.map(w => {
+    const span = w.bins * w.binsize;
+    const done = (w.won || []).length, failed = (w.lost || []).length;
+    const prog = w.loopsTotal
+      ? `<b>${done}</b> of ${w.loopsTotal} loops completed` + (failed ? ` · <i>${failed} failed</i>` : '')
+      : (done ? `<b>${done}</b> loops completed` : 'not explored yet');
+    return `<div class="world-card" data-id="${w.id}">
+      <div class="wc-main">
+        <div class="wc-name">${w.name}</div>
+        <div class="wc-sub">${w.chr}:${(w.start / 1e6).toFixed(1)}–${((w.start + span) / 1e6).toFixed(1)} Mb
+          · ${bp(w.binsize)} blocks</div>
+        <div class="wc-prog">${prog}</div>
+      </div>
+      <div class="wc-btns">
+        <button class="btn sm play">Play</button>
+        <button class="btn sm alt test">Test</button>
+        <button class="btn sm del">Delete</button>
+      </div>
+    </div>`;
+  }).join('');
+
+  for (const card of host.querySelectorAll('.world-card')) {
+    const id = card.dataset.id;
+    card.querySelector('.play').onclick = () => openWorld(id, 'explorer');
+    card.querySelector('.test').onclick = () => openWorld(id, 'testing');
+    const del = card.querySelector('.del');
+    del.onclick = () => {
+      if (!del.classList.contains('confirm')) {
+        del.classList.add('confirm'); del.textContent = 'Really?';
+        setTimeout(() => { del.classList.remove('confirm'); del.textContent = 'Delete'; }, 2600);
+        return;
+      }
+      Worlds.remove(id); renderWorldList();
+    };
+  }
+}
+
+async function bootWorldList() {
+  Worlds.load();
+  if (new URLSearchParams(location.search).has('demo')) {
+    // the synthetic ground-truth map, offered as a world like any other
+    if (!Worlds.all.some(w => w.source === '__demo__')) {
+      Worlds.put(newWorldRecord({ source: '__demo__', label: 'Demo genome (synthetic)',
+        chr: 'demoChr', start: 0, binsize: 25000 }));
+    }
+  }
+  if (!Worlds.all.length) {
+    setStatus('Reading the suggested experiment…');
+    try {
+      const res = await resolveSource(SUGGESTED.source);
+      Worlds.put(newWorldRecord({ source: SUGGESTED.source, label: res.label, url: res.url,
+        chr: SUGGESTED.chr, start: SUGGESTED.startMb * 1e6, binsize: SUGGESTED.binsize }));
+      setStatus('');
+    } catch (e) { setStatus('Could not reach ENCODE — add a Hi-C link yourself below.', 'err'); }
+  }
+  renderWorldList();
+  showScreen('worlds');
+}
+
+/* =============================================================================
+   11b · NEW WORLD FLOW
+   ========================================================================== */
+let NewWorld = null;          // { source, label, url, chrs, resolutions, genome }
+
+async function doInspect() {
+  const input = $('src').value.trim();
+  $('inspect').disabled = true;
+  $('new-region').style.display = 'none';
+  $('src-line').style.display = 'flex';
+  $('src-dot').className = 'dot';
+  $('src-sub').textContent = 'reading the header…';
+  $('src-name').textContent = input || '—';
+  $('src-meta').textContent = '';
+  try {
+    const meta = await openFile(input);
+    const chrs = (meta.chromosomes || [])
+      .filter(c => c && c.size > 0 && !/^(all|genome)$/i.test(c.name));
+    if (!chrs.length) throw new Error('No chromosomes in this file header.');
+    const resolutions = (meta.bpResolutions || meta.resolutions || []).slice().sort((a, b) => a - b);
+    if (!resolutions.length) throw new Error('No BP resolutions in this file header.');
+
+    NewWorld = { source: input, label: Source.label || input, url: Source.url,
+                 chrs, resolutions, genome: meta.genomeId || '' };
+    World._chrs = chrs;
+    Source.norm = pickNorm(Source.norms);
+
+    $('chr').innerHTML = chrs.map((c, k) =>
+      `<option value="${k}">${c.name} · ${bp(c.size)}</option>`).join('');
+    $('chr').value = '0';
+    const usable = resolutions.filter(r => r >= 5000 && r <= 100000);
+    const offer = usable.length ? usable : resolutions;
+    $('res').innerHTML = offer.map(r => `<option value="${r}">${resLabel(r)}</option>`).join('');
+    $('res').value = String(offer.includes(DEFAULT_RES) ? DEFAULT_RES : offer[Math.floor(offer.length / 2)]);
+    $('startMb').value = '0';
+
+    $('src-dot').className = 'dot ready';
+    $('src-name').textContent = Source.label || input;
+    $('src-meta').textContent = Source.synthetic ? ' · synthetic · offline' : '';
+    $('src-sub').textContent =
+      `${chrs.length} chromosomes · ${resolutions.length} resolutions · ${Source.norm} normalized`;
+    $('new-region').style.display = 'block';
+    refreshRegionUI();
+    setStatus('');
+  } catch (err) {
+    console.error(err);
+    $('src-dot').className = 'dot err';
+    $('src-sub').textContent = 'could not read this file';
+    setStatus(err.message || String(err), 'err');
+  } finally {
+    $('inspect').disabled = false;
+  }
+}
+
+function createWorldFromForm() {
+  if (!NewWorld) return;
+  const chr = NewWorld.chrs[+$('chr').value];
+  const binsize = +$('res').value;
+  let start = Math.max(0, Math.round((parseFloat($('startMb').value) || 0) * 1e6 / binsize) * binsize);
+  if (start + WORLD_BINS * binsize > chr.size)
+    start = Math.max(0, Math.floor((chr.size - WORLD_BINS * binsize) / binsize) * binsize);
+  const rec = newWorldRecord({ source: NewWorld.source, label: NewWorld.label, url: NewWorld.url,
+    genome: NewWorld.genome, chr: chr.name, start, binsize });
+  Worlds.put(rec);
+  openWorld(rec.id, 'explorer');
+}
+
+function resLabel(r) {
+  const base = `${bp(r)} per block`;
+  if (r === 25000) return base + ' — best for loops';
+  if (r <= 10000) return base + ' — fine detail, smaller area';
+  if (r >= 100000) return base + ' — wide view, loops fade out';
+  return base + ' — wider view';
+}
+
+/* Where the region controls end up is stated in plain language above the button,
+   so the summary is always what you are about to walk into. */
+function refreshRegionUI() {
+  const chr = World._chrs?.[+$('chr').value];
+  const res = +$('res').value;
+  const span = WORLD_BINS * res;
+  const blocks = WORLD_BINS * BIN_SCALE;
+
+  let msg = `${WORLD_BINS} × ${WORLD_BINS} data squares, ${BIN_SCALE} blocks wide each` +
+            ` — a world ${blocks} × ${blocks} blocks, covering ${bp(span)} of DNA each way.`;
+  if (chr) {
+    const startMb = parseFloat($('startMb').value) || 0;
+    if (startMb * 1e6 + span > chr.size)
+      msg += ` That runs off the end of ${chr.name} (${bp(chr.size)}), so it will be pulled back to fit.`;
+  }
+  $('span-hint').textContent = msg;
+
+  if (!chr) return;
+  let start = (parseFloat($('startMb').value) || 0) * 1e6;
+  if (start + span > chr.size) start = Math.max(0, chr.size - span);
+  if (Source.synthetic) {
+    $('place-main').textContent = 'Demo genome';
+    $('place-sub').textContent = 'a made-up chromosome with loops planted at known spots';
+  } else {
+    $('place-main').textContent = /^chr[0-9XYM]+$/i.test(chr.name)
+      ? 'Human ' + chr.name.replace(/^chr/i, 'chromosome ')
+      : chr.name;
+    $('place-sub').textContent =
+      `${(start / 1e6).toFixed(1)} – ${((start + span) / 1e6).toFixed(1)} Mb` +
+      `  ·  ${bp(span)} of DNA across  ·  ${bp(res)} per block`;
+  }
+}
+
+async function openWorld(id, mode) {
+  const rec = Worlds.get(id);
+  if (!rec) { setStatus('That world is gone.', 'err'); return; }
+  Game.mode = (mode === 'testing') ? 'testing' : 'explorer';
+  const N = rec.bins || WORLD_BINS;
+
+  document.querySelectorAll('#world-list button, #create-world').forEach(b => b.disabled = true);
+  try {
+    setBar(0.05);
+    setStatus(`Opening ${rec.name}…`);
+    // the map is rebuilt from the file every time, so a save is never stale
+    await openFile(rec.source);
+    const norm = (Source.norms || []).includes(rec.norm) ? rec.norm : pickNorm(Source.norms);
+    setBar(0.15);
+    const region = await loadRegion({ chr: rec.chr, start: rec.start, binsize: rec.binsize, N, norm });
+    setBar(0.55);
+    setStatus('Normalizing by distance and calling loops…');
+    await new Promise(r => setTimeout(r, 16));
+    const matrix = new HiCMatrix(region);
+    World.matrix = matrix;
+
+    const mappable = matrix.blank.reduce((a, b) => a + (b ? 0 : 1), 0);
+    if (mappable < N * 0.35) {
+      setStatus(`Only ${mappable}/${N} bins have data in ${rec.chr} here — pick a coarser block size or another region.`, 'err');
+      setBar(null); return;
+    }
+
+    setBar(0.75);
+    setStatus('Building the world…');
+    await new Promise(r => setTimeout(r, 16));
+    rebuildTerrain();
+    updateFieldLabels();
+    setBar(1);
+
+    // spawn on the diagonal, in the middle of the region, facing along it
+    /* Spawn as far from every beacon as the map allows, so the first thing the game
+       asks of you is a walk. Because loops sit near the diagonal, the winner is
+       always a far off-diagonal corner — the part of the map where the two loci are
+       furthest apart, which is also the emptiest terrain. */
+    const home = farthestFromBeacons();
+    Player.fly = Game.testing;
+    Player.pos.set(home.x, groundTop(home.x, home.z) + (Player.fly ? 22 : 1), home.z);
+    Player.vel.set(0, 0, 0);
+    Player.hvx = Player.hvz = 0;
+    Player.camY = Player.pos.y;
+    // face the middle of the map, where the diagonal and the loops are
+    setLook(Math.atan2(-(World.blocks / 2 - home.x), -(World.blocks / 2 - home.z)),
+            Player.fly ? -0.32 : -0.05);
+    Player.mapView = false;
+    Player.hp = Player.maxHp; Player.dead = false; Player.invuln = 0;
+    loopCursor = -1;
+
+    Realm.current = 'overworld';
+    Active = World;
+    World.scene.add(camera);
+    clearMobs();
+    Inv.clear();
+    spawnOverworldItems();
+    $('killcount').style.display = 'none';
+    $('keys-test').style.display = Game.testing ? 'inline' : 'none';
+
+    // put back what this world already knows: cleared loops, loot, position
+    ActiveWorldId = rec.id;
+    applySavedProgress(rec);
+    saveActiveWorld();
+    $('world-name').textContent = rec.name;
+
+    const q = matrix.quality;
+    if (q.callable) {
+      updateLoopCounter();
+      rec.loopsTotal = matrix.loops.length; Worlds.put(rec);
+      $('sparse-warn').style.display = 'none';
+      $('sw-msg').textContent = '—';
+    } else {
+      $('ro-loops').textContent = 'not callable — too sparse';
+      $('sw-msg').textContent = `This region has ${q.why}.`;
+      $('sparse-warn').style.display = 'block';
+    }
+
+    $('loader').style.display = 'none';
+    $('hud').style.display = 'block';
+    running = true;
+    clock.getDelta();
+    $('game').requestPointerLock?.();
+    setBar(null);
+  } catch (err) {
+    console.error(err);
+    setStatus(err.message || String(err), 'err');
+    setBar(null);
+  } finally {
+    document.querySelectorAll('#world-list button, #create-world').forEach(b => b.disabled = false);
+  }
+}
+
+function backToLoader() {
+  // never leave the loader holding an arena as the live realm
+  if (Realm.current === 'arena') { clearMobs(); Realm.current = 'overworld'; Active = World; }
+  saveActiveWorld();
+  running = false;
+  $('killcount').style.display = 'none';
+  document.exitPointerLock?.();
+  $('hud').style.display = 'none';
+  $('loader').style.display = 'flex';
+  renderWorldList();
+  showScreen('worlds');
+}
+
+/* =============================================================================
+   12 · BOOT
+   ========================================================================== */
+initThree();
+initEntityTextures();      // must exist before any sword, mob or chest is built
+bindInput();
+
+/* The ascent registers through the same public slot any other mini-game would
+   use, so the loop sheet's hand-off path is the real one and not a special case. */
+/* Fail loudly at boot if the loot tables ever cross over, rather than shipping a
+   chest that hands out something worse than the swords in the grass. */
+if (poolFloor(LOOP_POOL) <= poolCeiling(OVERWORLD_POOL)) {
+  console.error('Loot balance broken: loop floor', poolFloor(LOOP_POOL),
+                'does not beat overworld ceiling', poolCeiling(OVERWORLD_POOL));
+}
+HiCGame.balance = { loopFloor: poolFloor(LOOP_POOL), loopCeiling: poolCeiling(LOOP_POOL),
+                    groundFloor: poolFloor(OVERWORLD_POOL), groundCeiling: poolCeiling(OVERWORLD_POOL) };
+
+HiCGame.registerMiniGame('loop-ascent', {
+  name: 'The Loop Ascent',
+  onEnter(ctx) { enterArena(ctx.loop); },
+});
+
+frame();
+
+for (const id of ['res', 'chr', 'startMb']) {
+  $(id).addEventListener('change', refreshRegionUI);
+  $(id).addEventListener('input', refreshRegionUI);
+}
+$('help-link').onclick = () => showOverlay('help-overlay');
+$('new-world-btn').onclick = () => { showScreen('new'); $('src').focus(); };
+$('cancel-new').onclick = () => { renderWorldList(); showScreen('worlds'); };
+$('inspect').onclick = doInspect;
+$('src').addEventListener('keydown', e => { if (e.key === 'Enter') doInspect(); });
+$('create-world').onclick = createWorldFromForm;
+$('startMb').addEventListener('keydown', e => { if (e.key === 'Enter') createWorldFromForm(); });
+// closing the tab mid-game should not lose the last few minutes
+addEventListener('beforeunload', () => { try { saveActiveWorld(); } catch {} });
+bootWorldList();
+</script>
+</body>
+</html>
